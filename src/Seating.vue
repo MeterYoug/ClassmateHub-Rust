@@ -81,6 +81,20 @@ const inspectorTab = ref('score')
 const generateDialog = ref(false)
 const advancedSeedOpen = ref([])
 const dragOverId = ref(null)
+const rotationBase = ref(null)
+const rotationExamId = ref(null)
+const rotationHistoryIds = ref([])
+const rotationKeepLocks = ref(true)
+const rotationContext = ref(null)
+const rotationReport = ref(null)
+const rotationBaselineSoft = ref(null)
+const rotationReportError = ref('')
+const rotationRefreshing = ref(false)
+const rotationSkippedLocks = ref([])
+const rotationHighlight = ref('')
+const rotationDetailsOpen = ref(false)
+let rotationRequest = 0
+let loadedClassId
 
 const aiPreview = ref(null)
 const aiFailure = ref('')
@@ -150,6 +164,27 @@ const filteredHistory = computed(() =>
       item.name.toLowerCase().includes(historySearch.value.trim().toLowerCase()),
   ),
 )
+
+const canGenerateRotation = item => !!item?.confirmed && !item.archived && !editingActive.value
+const rotationHistory = computed(() => history.value.filter(item =>
+  rotationBase.value && item.confirmed && item.id !== rotationBase.value.id &&
+  item.classroom_id === rotationBase.value.snapshot.classroom_id &&
+  (item.class_id ?? Number(props.classId)) === rotationBase.value.snapshot.class_id,
+))
+const rotationStatus = computed(() => ({
+  improved: ['success', '轮换已改善'],
+  not_improved: ['warning', '当前条件下未找到更优方案，已保留符合硬约束与软规则的合法排座方案'],
+  not_comparable: ['info', '因名单、布局或规则变化，无法与原方案整班对比，已展示当前实测统计'],
+  incomplete: ['warning', '当前为部分入座状态，全部入座后再评估整班轮换效果'],
+})[rotationReport.value?.comparison_status])
+const rotationHighlightedIds = computed(() => {
+  const report = rotationReport.value
+  if (rotationHighlight.value === 'back') return new Set(report?.consecutive_back_student_ids)
+  if (rotationHighlight.value === 'repeat') {
+    return new Set(report?.repeated_pairs.flatMap(pair => [pair.first_student_id, pair.second_student_id]))
+  }
+  return new Set()
+})
 
 const unseated = computed(() => {
   if (!plan.value) return []
@@ -250,7 +285,19 @@ async function loadHistory() {
   history.value = props.classId ? await invoke('list_plans', { classId: Number(props.classId) }) : []
 }
 
-function setPlan(value, changed = false) {
+function setPlan(value, changed = false, preserveRotation = false) {
+  rotationRequest += 1
+  rotationBase.value = null
+  if (!preserveRotation) {
+    rotationContext.value = null
+    rotationReport.value = null
+    rotationBaselineSoft.value = null
+    rotationReportError.value = ''
+    rotationRefreshing.value = false
+    rotationSkippedLocks.value = []
+    rotationHighlight.value = ''
+    rotationDetailsOpen.value = false
+  }
   plan.value = value
   dirty.value = changed
   selected.value = null
@@ -267,6 +314,7 @@ function setPlan(value, changed = false) {
 }
 
 async function loadClass(autoOpen = false) {
+  loadedClassId = props.classId
   rooms.value = []
   exams.value = []
   history.value = []
@@ -340,18 +388,107 @@ async function generate(manual = false) {
   })
 }
 
+async function openRotation(item) {
+  if (!canGenerateRotation(item)) return
+  await run(async () => {
+    const base = item.snapshot ? item : await invoke('open_plan', { id: item.id })
+    if (base.snapshot.class_id !== Number(props.classId)) return
+    if (!canGenerateRotation(base)) {
+      notifyWarning('请基于当前已启用的方案生成轮换草稿')
+      return
+    }
+    const baseExam = base.snapshot.exam_id
+    rotationExamId.value = baseExam == null || exams.value.some(exam => exam.id === baseExam) ? baseExam ?? null : null
+    rotationKeepLocks.value = true
+    rotationHistoryIds.value = []
+    seed.value = base.seed
+    rotationBase.value = base
+  })
+}
+
+async function generateRotation() {
+  const base = rotationBase.value
+  if (!canGenerateRotation(base) || !(await canLeave())) return
+  await run(async () => {
+    const draft = await invoke('generate_rotation_plan', {
+      basePlanId: base.id,
+      historyPlanIds: rotationHistoryIds.value,
+      examId: rotationExamId.value,
+      keepLocks: rotationKeepLocks.value,
+      seed: readSeed(),
+    })
+    if (draft.plan.snapshot.class_id !== Number(props.classId)) return
+    const suffixLength = [...t('{0} · 轮换草稿', '')].length
+    const name = [...draft.context.base_plan_name].slice(0, 100 - suffixLength).join('')
+    draft.plan.name = t('{0} · 轮换草稿', name)
+    setPlan(draft.plan, true)
+    rotationContext.value = draft.context
+    rotationReport.value = draft.report
+    rotationBaselineSoft.value = draft.report.baseline_soft_score ?? null
+    rotationReportError.value = ''
+    rotationRefreshing.value = false
+    rotationSkippedLocks.value = draft.skipped_locks
+    inspectorTab.value = 'score'
+    inspectorOpen.value = true
+  })
+}
+
+function toggleRotationHighlight(kind) {
+  rotationHighlight.value = rotationHighlight.value === kind ? '' : kind
+}
+
+async function refreshRotationReport() {
+  if (!rotationContext.value) return
+  const request = ++rotationRequest
+  rotationReport.value = null
+  rotationHighlight.value = ''
+  rotationDetailsOpen.value = false
+  rotationReportError.value = ''
+  rotationRefreshing.value = true
+  try {
+    const report = await invoke('evaluate_rotation', { plan: plan.value, context: rotationContext.value })
+    if (request === rotationRequest) {
+      rotationReport.value = { ...report, baseline_soft_score: rotationBaselineSoft.value }
+      rotationReportError.value = ''
+      rotationRefreshing.value = false
+    }
+  } catch (error) {
+    if (request === rotationRequest) {
+      rotationReport.value = null
+      rotationReportError.value = (error?.message ?? String(error)) || '统计暂不可用'
+      rotationRefreshing.value = false
+      notifyError(error)
+    }
+  }
+}
+
+async function regenerateCurrentPlan() {
+  const args = { plan: plan.value, seed: readSeed() }
+  if (rotationContext.value) {
+    const draft = await invoke('regenerate_rotation_plan', { ...args, context: rotationContext.value })
+    setPlan(draft.plan, true, true)
+    rotationContext.value = draft.context
+    rotationReport.value = draft.report
+    rotationBaselineSoft.value = draft.report.baseline_soft_score ?? null
+    rotationReportError.value = ''
+    rotationRefreshing.value = false
+  } else {
+    setPlan(await invoke('regenerate_plan', args), true)
+  }
+}
+
 async function shuffleBatch() {
   if (!plan.value || !editable.value) return
   nextRandomSeed()
   await run(async () => {
-    setPlan(await invoke('regenerate_plan', { plan: plan.value, seed: readSeed() }), true)
+    await regenerateCurrentPlan()
     notifySuccess('已换一批重排，锁定座位保持原位')
   })
 }
 
 async function regenerate() {
   await run(async () => {
-    setPlan(await invoke('regenerate_plan', { plan: plan.value, seed: readSeed() }), true)
+    await regenerateCurrentPlan()
     generateDialog.value = false
     notifySuccess('已重新生成，锁定座位保持原位')
   })
@@ -439,6 +576,7 @@ function manualFallback() {
 }
 
 onBeforeUnmount(() => {
+  rotationRequest += 1
   const id = aiPreview.value?.id
   if (id) void invoke('cancel_ai', { id }).catch(() => {})
 })
@@ -451,6 +589,7 @@ async function adjust(adjustment) {
     redoStack.value = []
     selected.value = adjustment.to ?? adjustment.position ?? null
     dirty.value = true
+    void refreshRotationReport()
   })
 }
 
@@ -462,6 +601,7 @@ function restoreAdjustment(from, to) {
   selected.value = null
   batchSelection.value = []
   dirty.value = true
+  void refreshRotationReport()
 }
 
 function chooseCell(cell) {
@@ -539,7 +679,7 @@ const planNameError = ref('')
 
 function validatePlanName() {
   const trimmed = (plan.value?.name ?? '').trim()
-  if (!trimmed || trimmed.length > 100) {
+  if (!trimmed || [...trimmed].length > 100) {
     planNameError.value = '请填写 1 至 100 个字符的方案名称'
     notifyError(planNameError.value)
     return false
@@ -550,6 +690,10 @@ function validatePlanName() {
 
 async function save(confirm) {
   if (!validatePlanName()) return
+  if (confirm && rotationContext.value && !rotationReport.value) {
+    notifyWarning('轮换统计暂不可用，请重试刷新后再确认启用')
+    return
+  }
   if (confirm) {
     const ok = await confirmAction('确认后这份方案将设为本班「已启用」方案，原已启用方案会自动归档。确定继续吗？', {
       title: '确认启用方案',
@@ -559,7 +703,12 @@ async function save(confirm) {
     if (!ok) return
   }
   await run(async () => {
-    setPlan(await invoke('save_plan', { plan: plan.value, confirm }))
+    const args = { plan: plan.value, confirm }
+    if (confirm && rotationContext.value) {
+      args.expectedActive = { id: rotationContext.value.base_plan_id, revision: rotationContext.value.base_plan_revision }
+    }
+    setPlan(await invoke('save_plan', args), false, !confirm && !!rotationContext.value)
+    if (!confirm && !rotationReport.value) void refreshRotationReport()
     await loadHistory()
     notifySuccess(confirm ? '方案已确认启用' : '草稿已保存')
   })
@@ -649,12 +798,10 @@ function cellLabel(cell) {
   return t('{0}，{1}', label, content) + (cell.assignment?.locked ? t('（锁定）') : '')
 }
 
-watch(
-  () => props.classId,
-  () => {
-    void run(() => loadClass(false))
-  },
-)
+watch([() => props.classId, busy], () => {
+  if (props.classId === loadedClassId) return
+  if (!busy.value) void run(() => loadClass(false))
+})
 
 onMounted(() =>
   run(async () => {
@@ -719,7 +866,7 @@ onMounted(() =>
               </ElTooltip>
               <ElButton :icon="MagicStick" :disabled="busy" @click="prepareAi(true)">{{ t('AI 重排') }}</ElButton>
               <ElButton :loading="busy" @click="save(false)">{{ t('保存草稿') }}</ElButton>
-              <ElButton type="primary" :loading="busy" :disabled="!plan.assignments.length" @click="save(true)">
+              <ElButton type="primary" :loading="busy" :disabled="!plan.assignments.length || (!!rotationContext && !rotationReport)" @click="save(true)">
                 {{ t('确认启用') }}
               </ElButton>
             </template>
@@ -730,6 +877,9 @@ onMounted(() =>
               </ElButton>
             </template>
             <template v-else>
+              <ElButton v-if="canGenerateRotation(plan)" :icon="Refresh" :disabled="busy" @click="openRotation(plan)">
+                {{ t('生成轮换草稿') }}
+              </ElButton>
               <ElButton v-if="plan.confirmed && !plan.archived" type="primary" :disabled="busy" @click="editingActive = true">
                 {{ t('编辑已启用方案') }}
               </ElButton>
@@ -829,6 +979,7 @@ onMounted(() =>
                     <div class="action-group plan-row-actions">
                       <ElButton size="small" type="primary" plain :disabled="busy" @click="openHistoryItem(row)">{{ t('打开') }}</ElButton>
                       <ElButton v-if="row.archived" size="small" :disabled="busy" @click="activate(row.id, false)">{{ t('重新启用') }}</ElButton>
+                      <ElButton v-if="canGenerateRotation(row)" size="small" :disabled="busy" @click="openRotation(row)">{{ t('生成轮换') }}</ElButton>
                       <ElButton size="small" :disabled="busy" @click="copy(row.id)">{{ t('复制为草稿') }}</ElButton>
                     </div>
                   </template>
@@ -994,6 +1145,7 @@ onMounted(() =>
                             chosen: selected === cell.position.id || batchSelection.includes(cell.position.id),
                             'drag-over': dragOverId === cell.position.id,
                             highlighted: !!cell.student && matchedStudentIds.has(cell.student.id),
+                            'rotation-highlighted': !!cell.student && rotationHighlightedIds.has(cell.student.id),
                             moved: !!cell.student && comparedMovedIds.has(cell.student.id),
                           }"
                           :aria-label="cellLabel(cell)"
@@ -1055,6 +1207,69 @@ onMounted(() =>
         <aside v-if="plan && inspectorOpen" class="inspector-pane page-card">
           <ElTabs v-model="inspectorTab" class="inspector-tabs">
             <ElTabPane :label="t('评分与待入座')" name="score">
+              <section v-if="rotationContext" class="rotation-summary">
+                <strong>{{ t('轮换统计概览') }}</strong>
+                <template v-if="rotationReport">
+                  <ElAlert v-if="rotationStatus" :type="rotationStatus[0]" :title="t(rotationStatus[1])"
+                    :class="{ 'rotation-incomplete': rotationReport.comparison_status === 'incomplete' }"
+                    show-icon :closable="false" />
+                  <dl class="rotation-metrics">
+                    <div>
+                      <dt>{{ t('换位人数') }}</dt>
+                      <dd>{{ t('{0} / {1} 人', rotationReport.changed_count, rotationReport.comparable_students) }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('连续后排') }}</dt>
+                      <dd>
+                        <ElButton text size="small" :disabled="!rotationReport.consecutive_back_count"
+                          :aria-pressed="rotationHighlight === 'back'" @click="toggleRotationHighlight('back')">
+                          {{ t('{0} 人', rotationReport.consecutive_back_count) }}
+                        </ElButton>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('重复同桌') }}</dt>
+                      <dd>
+                        <ElButton text size="small" :disabled="!rotationReport.repeated_deskmate_pairs"
+                          :aria-pressed="rotationHighlight === 'repeat'" @click="toggleRotationHighlight('repeat')">
+                          {{ t('{0} 对 / 累计 {1} 次', rotationReport.repeated_deskmate_pairs, rotationReport.repeated_deskmate_occurrences) }}
+                        </ElButton>
+                      </dd>
+                    </div>
+                    <div v-if="rotationReport.seated_count < rotationReport.total_students || rotationReport.new_student_count">
+                      <dt>{{ t('已入座 / 应入座') }}</dt>
+                      <dd>{{ t('{0} / {1} 人', rotationReport.seated_count, rotationReport.total_students) }}</dd>
+                    </div>
+                    <div v-if="rotationReport.new_student_count">
+                      <dt>{{ t('基准方案未入座') }}</dt>
+                      <dd>{{ t('{0} 人', rotationReport.new_student_count) }}</dd>
+                    </div>
+                    <div v-if="rotationReport.baseline_soft_score != null">
+                      <dt>{{ t('当前软规则得分 / 普通排座底线') }}</dt>
+                      <dd>{{ rotationReport.current_soft_score }} / {{ rotationReport.baseline_soft_score }}</dd>
+                    </div>
+                  </dl>
+                  <details v-if="rotationReport.repeated_pairs.length" :open="rotationDetailsOpen" @toggle="rotationDetailsOpen = $event.target.open">
+                    <summary>{{ t('重复同桌明细') }}</summary>
+                    <ul class="warn-list">
+                      <li v-for="pair in rotationReport.repeated_pairs" :key="`${pair.first_student_id}:${pair.second_student_id}`">
+                        {{ t('{0} 与 {1} · {2} 次', pair.first_name, pair.second_name, pair.count) }}
+                      </li>
+                    </ul>
+                  </details>
+                </template>
+                <ElAlert v-else-if="rotationRefreshing" type="info" :title="t('正在更新轮换统计…')" show-icon :closable="false" />
+                <ElAlert v-else type="warning" :title="t('统计暂不可用')" show-icon :closable="false">
+                  <p v-if="rotationReportError" class="form-hint" style="margin: 0 0 8px">{{ localizeMessage(rotationReportError) }}</p>
+                  <ElButton size="small" type="primary" plain :disabled="busy" @click="refreshRotationReport">{{ t('重试统计') }}</ElButton>
+                </ElAlert>
+                <ElAlert v-if="rotationSkippedLocks.length" type="warning" :title="t('已跳过失效锁座')" show-icon :closable="false">
+                  <ul class="warn-list">
+                    <li v-for="(item, index) in rotationSkippedLocks" :key="index">{{ localizeMessage(item) }}</li>
+                  </ul>
+                </ElAlert>
+                <p v-if="plan.id" class="form-hint">{{ t('轮换统计仅在本次编辑会话中保留，重新打开后将按普通草稿显示') }}</p>
+              </section>
               <div v-if="plan && editable && unseated.length" class="unseated-box">
                 <div class="box-title">
                   <strong>{{ t('待入座学生') }}</strong>
@@ -1240,6 +1455,48 @@ onMounted(() =>
       </template>
     </ElDialog>
 
+    <ElDialog :model-value="!!rotationBase" :title="t('生成轮换草稿')" width="min(92vw, 560px)" destroy-on-close
+      :close-on-click-modal="!busy" :close-on-press-escape="!busy" :show-close="!busy"
+      @update:model-value="$event || (rotationBase = null)">
+      <div v-if="rotationBase" class="drawer-form">
+        <div class="form-field">
+          <span class="form-label">{{ t('基准方案') }}</span>
+          <span>{{ rotationBase.name }}</span>
+        </div>
+        <div class="form-field">
+          <span class="form-label">{{ t('目标教室') }}</span>
+          <span>{{ rotationBase.snapshot.classroom_name }}</span>
+        </div>
+        <div class="form-field">
+          <span class="form-label">{{ t('成绩来源') }}</span>
+          <ElSelect v-model="rotationExamId" clearable :placeholder="t('学生档案中的成绩等级（默认）')" :disabled="busy">
+            <ElOption :label="t('学生档案中的成绩等级（默认）')" :value="null" />
+            <ElOption v-for="exam in exams" :key="exam.id" :label="exam.name" :value="exam.id" />
+          </ElSelect>
+        </div>
+        <div class="form-field">
+          <span class="form-label">{{ t('历史参考方案') }}</span>
+          <ElCheckbox :model-value="true" disabled>{{ t('{0}（基准）', rotationBase.name) }}</ElCheckbox>
+          <ElCheckboxGroup v-model="rotationHistoryIds" class="rotation-history" :disabled="busy">
+            <ElCheckbox v-for="item in rotationHistory" :key="item.id" :value="item.id">{{ item.name }}</ElCheckbox>
+          </ElCheckboxGroup>
+        </div>
+        <ElCheckbox v-model="rotationKeepLocks" :disabled="busy">{{ t('保留当前方案的已锁定座位') }}</ElCheckbox>
+        <ElCollapse v-model="advancedSeedOpen">
+          <ElCollapseItem :title="t('高级选项：排座随机种子')" name="seed">
+            <div class="seed-row">
+              <ElInputNumber v-model="seed" :min="0" :max="4294967295" :disabled="busy" controls-position="right" style="flex: 1" />
+              <ElButton :disabled="busy" @click="nextRandomSeed">{{ t('随机种子') }}</ElButton>
+            </div>
+          </ElCollapseItem>
+        </ElCollapse>
+      </div>
+      <template #footer>
+        <ElButton :disabled="busy" @click="rotationBase = null">{{ t('取消') }}</ElButton>
+        <ElButton type="primary" :loading="busy" @click="generateRotation">{{ t('生成轮换草稿') }}</ElButton>
+      </template>
+    </ElDialog>
+
     <!-- AI 脱敏发送范围确认弹窗 -->
     <ElDialog
       :model-value="!!aiPreview"
@@ -1276,6 +1533,50 @@ onMounted(() =>
 </template>
 
 <style scoped>
+.rotation-summary {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.rotation-metrics {
+  margin: 0;
+  font-size: 13px;
+}
+
+.rotation-metrics > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+.rotation-metrics dd {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.rotation-metrics button[aria-pressed="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.rotation-summary summary {
+  cursor: pointer;
+}
+
+.rotation-incomplete {
+  --el-color-warning-light-9: #fff1e5;
+  --el-color-warning: #a94d16;
+}
+
+.rotation-history {
+  display: grid;
+  max-height: 150px;
+  overflow: auto;
+}
+
 .seating-page {
   display: flex;
   flex-direction: column;
@@ -1526,6 +1827,11 @@ onMounted(() =>
 
 .seat-card.moved {
   box-shadow: inset 0 0 0 1.5px #409eff;
+}
+
+.seat-card.rotation-highlighted {
+  border-color: #507cac;
+  background: #edf5ff;
 }
 
 .seat-card:disabled {

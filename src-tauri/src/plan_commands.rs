@@ -1,6 +1,7 @@
 use crate::{
     plan_export,
-    plans::{self, Adjustment, Plan, PlanEntry},
+    plans::{self, Adjustment, ExpectedActivePlan, Plan, PlanEntry, RotationContext, RotationDraft},
+    seating,
     Database,
 };
 use tauri::{
@@ -66,6 +67,37 @@ pub async fn regenerate_plan(plan: Plan, seed: u32) -> Result<Plan, String> {
 }
 
 #[tauri::command]
+pub async fn generate_rotation_plan(
+    database: State<'_, Database>,
+    base_plan_id: i64,
+    history_plan_ids: Vec<i64>,
+    exam_id: Option<i64>,
+    keep_locks: bool,
+    seed: u32,
+) -> Result<RotationDraft, String> {
+    let (plan, context, skipped_locks) = {
+        let mut db = database.connection()?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        plans::prepare_rotation(&tx, base_plan_id, history_plan_ids, exam_id, keep_locks, seed)?
+    };
+    tauri::async_runtime::spawn_blocking(move || plans::regenerate_rotation(plan, context, skipped_locks, seed))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn regenerate_rotation_plan(plan: Plan, context: RotationContext, seed: u32) -> Result<RotationDraft, String> {
+    tauri::async_runtime::spawn_blocking(move || plans::regenerate_rotation(plan, context, Vec::new(), seed))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn evaluate_rotation(plan: Plan, context: RotationContext) -> Result<seating::RotationReport, String> {
+    seating::evaluate_rotation(&plan.snapshot, &plan.assignments, &context.reference, None)
+}
+
+#[tauri::command]
 pub fn adjust_plan(plan: Plan, adjustment: Adjustment, editing_active: Option<bool>) -> Result<Plan, String> {
     if editing_active == Some(true) { plans::adjust_with_state(plan, adjustment, true) }
     else { plans::adjust(plan, adjustment) }
@@ -91,8 +123,16 @@ pub fn open_plan(database: State<'_, Database>, id: i64) -> Result<Plan, String>
 }
 
 #[tauri::command]
-pub fn save_plan(database: State<'_, Database>, plan: Plan, confirm: bool) -> Result<Plan, String> {
+pub fn save_plan(
+    database: State<'_, Database>,
+    plan: Plan,
+    confirm: bool,
+    expected_active: Option<ExpectedActivePlan>,
+) -> Result<Plan, String> {
     let mut db = database.connection()?;
+    if let (true, Some(expected)) = (confirm, expected_active) {
+        return plans::confirm_rotation(&mut db, plan, expected);
+    }
     plans::save(&mut db, plan, confirm)
 }
 

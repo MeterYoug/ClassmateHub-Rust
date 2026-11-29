@@ -96,6 +96,7 @@ fn locked_dispatch_denies_everything_except_authentication_and_preserves_restore
         "future_command", "desktop_status", "dashboard_summary", "list_records", "save_record",
         "recovery_status", "apply_backup", "retry_rollback", "export_backup", "inspect_backup",
         "export_plan_workbook", "export_plan_image", "export_scores", "export_records", "download_update_asset", "run_ai",
+        "generate_rotation_plan", "regenerate_rotation_plan", "evaluate_rotation",
         "lock_app", "setup_app_lock", "change_app_lock_password", "regenerate_recovery_code",
         "update_app_lock_settings", "disable_app_lock",
     ] {
@@ -120,6 +121,9 @@ fn protected_ipc_rejects_reads_and_writes_when_app_lock_is_missing() {
     let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
     for (command, payload) in [
         ("dashboard_summary", json!({})),
+        ("generate_rotation_plan", json!({})),
+        ("regenerate_rotation_plan", json!({})),
+        ("evaluate_rotation", json!({})),
         ("list_records", json!({"resource":"classes","classId":null})),
         ("save_record", json!({
             "resource":"classes", "expected":null,
@@ -130,6 +134,59 @@ fn protected_ipc_rejects_reads_and_writes_when_app_lock_is_missing() {
     }
     let database = app.state::<Database>();
     assert!(database::list(&database.connection().unwrap(), "classes", None).unwrap().is_empty());
+}
+
+#[test]
+fn rotation_ipc_round_trips_context_statistics_locks_and_guarded_activation() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    database::initialize(&mut db).unwrap();
+    db.execute_batch("INSERT INTO seat_class(id,name,school_stage,grade,term) VALUES(1,'测试班','','','');
+        INSERT INTO seat_classroom(id,class_id,name,rows,columns,podium) VALUES(1,1,'测试教室',2,2,'front');
+        INSERT INTO seat_student(id,class_id,student_no,name) VALUES(1,1,'001','测试甲'),(2,1,'002','测试乙');
+        INSERT INTO seat_position(id,class_id,classroom_id,row_number,column_number,kind,desk_group)
+          VALUES(1,1,1,1,1,'seat',''),(2,1,1,1,2,'seat',''),(3,1,1,2,1,'seat',''),(4,1,1,2,2,'seat','')").unwrap();
+    let base = plans::generate(plans::snapshot(&db, 1, 1, None).unwrap(), 1).unwrap();
+    let base = plans::save(&mut db, base, true).unwrap();
+    let app = with_commands(mock_builder().manage(Database(Mutex::new(db), Default::default()))
+        .manage(app_lock::AppLock::load(directory.path().into())))
+        .build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let draft = call(&window, "generate_rotation_plan", json!({
+        "basePlanId": base.id, "historyPlanIds": [base.id, base.id],
+        "examId": null, "keepLocks": true, "seed": 17
+    })).unwrap();
+    assert!(draft["plan"]["id"].is_null());
+    assert_eq!(draft["context"]["reference_plan_ids"], json!([base.id]));
+    assert_eq!(draft["context"]["previous_assignments"], json!(base.assignments));
+    assert_eq!(draft["report"]["baseline_soft_score"], 0);
+    let mut adjusted = draft["plan"].clone();
+    let removed = adjusted["assignments"].as_array_mut().unwrap().pop().unwrap();
+    adjusted["assignments"][0]["locked"] = json!(true);
+    let evaluated = call(&window, "evaluate_rotation", json!({
+        "plan": adjusted, "context": draft["context"]
+    })).unwrap();
+    assert_eq!(evaluated["comparison_status"], "incomplete");
+    assert_eq!(evaluated["seated_count"], 1);
+    let regenerated = call(&window, "regenerate_rotation_plan", json!({
+        "plan": adjusted, "context": draft["context"], "seed": 18
+    })).unwrap();
+    assert_eq!(regenerated["context"], draft["context"]);
+    assert_eq!(regenerated["plan"]["assignments"][0], adjusted["assignments"][0]);
+    assert_eq!(regenerated["plan"]["assignments"][1]["student_id"], removed["student_id"]);
+    let saved = call(&window, "save_plan", json!({
+        "plan": regenerated["plan"], "confirm": false
+    })).unwrap();
+    let stale = call(&window, "save_plan", json!({
+        "plan": saved, "confirm": true, "expectedActive": {"id": base.id, "revision": base.revision + 1}
+    })).unwrap_err();
+    assert_eq!(stale, "当前启用方案已变更，请重新生成轮换草稿后再确认启用");
+    let confirmed = call(&window, "save_plan", json!({
+        "plan": saved, "confirm": true, "expectedActive": {"id": base.id, "revision": base.revision}
+    })).unwrap();
+    assert_eq!(confirmed["id"], saved["id"]);
+    assert_eq!(confirmed["confirmed"], true);
+    assert_eq!(call(&window, "open_plan", json!({"id": base.id})).unwrap()["archived"], true);
 }
 
 #[test]

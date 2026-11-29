@@ -8,6 +8,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -46,10 +47,37 @@ pub struct Plan {
 pub struct PlanEntry {
     pub id: i64,
     pub name: String,
+    pub classroom_id: Option<i64>,
+    pub classroom_name: Option<String>,
     pub confirmed: bool,
     pub archived: bool,
     pub source: Source,
     pub updated_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RotationContext {
+    pub base_plan_id: i64,
+    pub base_plan_revision: u32,
+    pub base_plan_name: String,
+    pub reference_plan_ids: Vec<i64>,
+    pub reference_plan_names: Vec<String>,
+    #[serde(flatten)]
+    pub reference: seating::RotationReference,
+}
+
+#[derive(Serialize)]
+pub struct RotationDraft {
+    pub plan: Plan,
+    pub context: RotationContext,
+    pub report: seating::RotationReport,
+    pub skipped_locks: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct ExpectedActivePlan {
+    pub id: i64,
+    pub revision: u32,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +385,101 @@ pub fn regenerate(mut plan: Plan, seed: u32) -> Result<Plan, String> {
     Ok(plan)
 }
 
+pub fn prepare_rotation(
+    db: &Connection,
+    base_plan_id: i64,
+    history_plan_ids: Vec<i64>,
+    exam_id: Option<i64>,
+    keep_locks: bool,
+    seed: u32,
+) -> Result<(Plan, RotationContext, Vec<String>), String> {
+    let base = read(db, base_plan_id)?;
+    if !base.confirmed || base.archived {
+        return Err("请基于当前已启用的方案生成轮换草稿".into());
+    }
+    let class_id = base.snapshot.class_id;
+    let classroom_id = base.snapshot.classroom_id;
+    let reference_ids: BTreeSet<_> = history_plan_ids.into_iter().chain([base_plan_id]).collect();
+    let mut reference_plan_names = Vec::with_capacity(reference_ids.len());
+    let mut counts = BTreeMap::<_, u32>::new();
+    for &id in &reference_ids {
+        let extra;
+        let reference = if id == base_plan_id {
+            &base
+        } else {
+            extra = read(db, id)?;
+            &extra
+        };
+        if !reference.confirmed || reference.snapshot.class_id != class_id || reference.snapshot.classroom_id != classroom_id {
+            return Err("轮换参考方案须为同班、同教室的已确认方案".into());
+        }
+        reference_plan_names.push(reference.name.clone());
+        for pair in seating::deskmate_pairs(&reference.snapshot, &reference.assignments) {
+            *counts.entry(pair).or_default() += 1;
+        }
+    }
+    let back_depths = seating::back_row_depths(&base.snapshot);
+    let back_positions: HashSet<_> = base.snapshot.positions.iter().filter(|position| {
+        position.kind == CellKind::Seat && back_depths.contains(&base.snapshot.depth(position))
+    }).map(|position| position.id).collect();
+    let previous_back_student_ids: BTreeSet<_> = base.assignments.iter()
+        .filter(|item| back_positions.contains(&item.position_id)).map(|item| item.student_id).collect();
+    let mut plan = new_draft(snapshot(db, class_id, classroom_id, exam_id)?, seed);
+    let suffix = " · 轮换草稿";
+    let prefix: String = base.name.chars().take(100 - suffix.chars().count()).collect();
+    plan.name = format!("{prefix}{suffix}");
+    let mut skipped_locks = Vec::new();
+    if keep_locks {
+        let students: HashSet<_> = plan.snapshot.students.iter().map(|student| student.id).collect();
+        let old_names: HashMap<_, _> = base.snapshot.students.iter()
+            .map(|student| (student.id, student.name.as_str())).collect();
+        let seats: HashSet<_> = plan.snapshot.positions.iter().filter(|p| p.kind == CellKind::Seat).map(|p| p.id).collect();
+        for item in base.assignments.iter().filter(|item| item.locked) {
+            let name = old_names.get(&item.student_id).map_or_else(|| item.student_id.to_string(), |name| (*name).to_owned());
+            if !students.contains(&item.student_id) {
+                skipped_locks.push(format!("已跳过「{name}」的锁座：学生不在当前名单中"));
+            } else if !seats.contains(&item.position_id) {
+                skipped_locks.push(format!("已跳过「{name}」的锁座：原座位不可用"));
+            } else {
+                plan.assignments.push(*item);
+            }
+        }
+    }
+    let context = RotationContext {
+        base_plan_id,
+        base_plan_revision: base.revision,
+        base_plan_name: base.name,
+        reference_plan_ids: reference_ids.into_iter().collect(),
+        reference_plan_names,
+        reference: seating::RotationReference {
+            previous_assignments: base.assignments,
+            previous_back_student_ids: previous_back_student_ids.into_iter().collect(),
+            deskmate_history: counts.into_iter().map(|((first, second), count)| seating::DeskmateHistory {
+                first, second, count,
+            }).collect(),
+        },
+    };
+    Ok((plan, context, skipped_locks))
+}
+
+pub fn regenerate_rotation(
+    mut plan: Plan,
+    context: RotationContext,
+    skipped_locks: Vec<String>,
+    seed: u32,
+) -> Result<RotationDraft, String> {
+    if plan.confirmed {
+        return Err("请先复制为草稿".into());
+    }
+    let (assignments, ratings, report) =
+        seating::generate_rotation(&plan.snapshot, &plan.assignments, &context.reference, seed)?;
+    plan.assignments = assignments;
+    plan.ratings = ratings;
+    plan.seed = seed;
+    plan.source = Source::Offline;
+    Ok(RotationDraft { plan, context, report, skipped_locks })
+}
+
 pub fn adjust(plan: Plan, action: Adjustment) -> Result<Plan, String> {
     adjust_with_state(plan, action, false)
 }
@@ -414,7 +537,9 @@ pub fn adjust_with_state(mut plan: Plan, action: Adjustment, editing_active: boo
 
 pub fn entries(db: &Connection, class_id: i64) -> Result<Vec<PlanEntry>, String> {
     let mut stmt = db
-        .prepare("SELECT id,name,status,archived,source,updated_at FROM seat_plan WHERE class_id=? ORDER BY id DESC")
+        .prepare("SELECT id,name,status,archived,source,updated_at,
+            json_extract(snapshot, '$.classroom_id'), json_extract(snapshot, '$.classroom_name')
+            FROM seat_plan WHERE class_id=? ORDER BY id DESC")
         .map_err(error)?;
     let rows = stmt
         .query_map([class_id], |r| {
@@ -430,6 +555,8 @@ pub fn entries(db: &Connection, class_id: i64) -> Result<Vec<PlanEntry>, String>
                     Source::Offline
                 },
                 updated_at: r.get(5)?,
+                classroom_id: r.get(6)?,
+                classroom_name: r.get(7)?,
             })
         })
         .map_err(error)?;
@@ -504,14 +631,24 @@ pub fn read(db: &Connection, id: i64) -> Result<Plan, String> {
 }
 
 pub fn save(db: &mut Connection, plan: Plan, confirm: bool) -> Result<Plan, String> {
-    persist(db, plan, confirm, false)
+    persist(db, plan, confirm, false, None)
+}
+
+pub fn confirm_rotation(db: &mut Connection, plan: Plan, expected_active: ExpectedActivePlan) -> Result<Plan, String> {
+    persist(db, plan, true, false, Some(expected_active))
 }
 
 pub fn save_active(db: &mut Connection, plan: Plan) -> Result<Plan, String> {
-    persist(db, plan, true, true)
+    persist(db, plan, true, true, None)
 }
 
-fn persist(db: &mut Connection, mut plan: Plan, confirm: bool, editing_active: bool) -> Result<Plan, String> {
+fn persist(
+    db: &mut Connection,
+    mut plan: Plan,
+    confirm: bool,
+    editing_active: bool,
+    expected_active: Option<ExpectedActivePlan>,
+) -> Result<Plan, String> {
     if editing_active && (plan.id.is_none() || !plan.confirmed || plan.archived) {
         return Err("请打开当前启用的方案后修改".into());
     }
@@ -527,6 +664,21 @@ fn persist(db: &mut Connection, mut plan: Plan, confirm: bool, editing_active: b
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
+    if let Some(expected) = expected_active {
+        let active = tx.query_row(
+            "SELECT id,revision,count(*) OVER () FROM seat_plan
+             WHERE class_id=? AND status='confirmed' AND archived=0 LIMIT 1",
+            [plan.snapshot.class_id],
+            |row| Ok((ExpectedActivePlan { id: row.get(0)?, revision: row.get(1)? }, row.get::<_, i64>(2)?)),
+        ).optional().map_err(error)?;
+        if active != Some((expected, 1)) {
+            return Err("当前启用方案已变更，请重新生成轮换草稿后再确认启用".into());
+        }
+        let current = snapshot(&tx, plan.snapshot.class_id, plan.snapshot.classroom_id, plan.snapshot.exam_id);
+        if current.as_ref().ok() != Some(&plan.snapshot) {
+            return Err("排座资料已变化，请重新生成轮换草稿".into());
+        }
+    }
     let status = if confirm { "confirmed" } else { "draft" };
     let id = if let Some(id) = plan.id {
         let old = read(&tx, id)?;
@@ -540,6 +692,8 @@ fn persist(db: &mut Connection, mut plan: Plan, confirm: bool, editing_active: b
         tx.execute("DELETE FROM seat_plan_score WHERE plan_id=?", [id])
             .map_err(error)?;
         id
+    } else if expected_active.is_some() {
+        insert(&tx, &plan, status)?
     } else {
         let current = snapshot(
             &tx,
@@ -647,6 +801,142 @@ mod tests {
               (1,'视力规则','SOFT',2,'{"type":"VISION_FRONT"}');
             INSERT INTO seat_student_relation(class_id,student_id,other_student_id,kind) VALUES(1,1,2,'NOT_ADJACENT');"#).unwrap();
         db
+    }
+
+    #[test]
+    fn rotation_history_is_scoped_deduplicated_and_measured_on_each_snapshot() {
+        let mut db = fixture();
+        db.execute_batch("UPDATE seat_rule SET active=0;
+            UPDATE seat_student_relation SET active=0;
+            INSERT INTO seat_student(id,class_id,student_no,name) VALUES(3,1,'TEST-003','测试丙');
+            UPDATE seat_position SET desk_group='旧组' WHERE id IN (1,4,5)").unwrap();
+        let with_deskmates = |db: &Connection, name: &str| {
+            let mut plan = new_draft(snapshot(db, 1, 1, None).unwrap(), 2);
+            plan.name = name.into();
+            plan.assignments = [1, 4, 5].into_iter().enumerate().map(|(i, position_id)| Assignment {
+                student_id: i as i64 + 1, position_id, locked: false,
+            }).collect();
+            plan
+        };
+        let prior = with_deskmates(&db, "历史");
+        let prior = save(&mut db, prior, true).unwrap();
+        let prior_id = prior.id.unwrap();
+        db.execute_batch("UPDATE seat_position SET desk_group='新组' WHERE id IN (1,4,5)").unwrap();
+        let base = with_deskmates(&db, "当前");
+        let base = save(&mut db, base, true).unwrap();
+        let base_id = base.id.unwrap();
+        let draft = copy(&mut db, base_id).unwrap();
+        let mut other_room = base.clone();
+        other_room.snapshot.classroom_id = 2;
+        other_room.snapshot.classroom_name = "其他教室".into();
+        let other_room = insert(&db, &other_room, "confirmed").unwrap();
+        db.execute("UPDATE seat_plan SET archived=1 WHERE id=?", [other_room]).unwrap();
+        let mut other_class = base;
+        other_class.snapshot.class_id = 2;
+        let other_class = insert(&db, &other_class, "confirmed").unwrap();
+
+        let mixed = prepare_rotation(&db, base_id, vec![base_id, prior_id, prior_id], None, false, 5).unwrap();
+        let reordered = prepare_rotation(&db, base_id, vec![prior_id, base_id], None, false, 5).unwrap();
+        assert_eq!(mixed.1, reordered.1);
+        assert_eq!(mixed.1.reference_plan_ids, [prior_id, base_id]);
+        assert_eq!(mixed.1.reference_plan_names, ["历史", "当前"]);
+        assert_eq!(mixed.1.reference.deskmate_history, vec![
+            seating::DeskmateHistory { first: 1, second: 2, count: 2 },
+            seating::DeskmateHistory { first: 1, second: 3, count: 2 },
+            seating::DeskmateHistory { first: 2, second: 3, count: 2 },
+        ]);
+        let result = regenerate_rotation(mixed.0, mixed.1, mixed.2, 5).unwrap();
+        let repeated = regenerate_rotation(reordered.0, reordered.1, reordered.2, 5).unwrap();
+        assert_eq!(result.plan.assignments, repeated.plan.assignments);
+        assert_eq!(result.report, repeated.report);
+        for id in [other_room, other_class, draft.id.unwrap()] {
+            assert_eq!(prepare_rotation(&db, base_id, vec![id], None, false, 5).unwrap_err(),
+                "轮换参考方案须为同班、同教室的已确认方案");
+        }
+        assert_eq!(prepare_rotation(&db, prior_id, vec![], None, false, 5).unwrap_err(),
+            "请基于当前已启用的方案生成轮换草稿");
+        let listed = entries(&db, 1).unwrap();
+        let item = listed.iter().find(|item| item.id == base_id).unwrap();
+        assert_eq!((item.classroom_id, item.classroom_name.as_deref()), (Some(1), Some("测试教室")));
+        assert!(listed.iter().any(|item| item.id == prior_id && item.archived));
+        db.execute(
+            "INSERT INTO seat_plan(class_id,name,status,revision,snapshot,seed,source) VALUES(1,'异常快照','draft',1,'{}',1,'offline')",
+            [],
+        ).unwrap();
+        let with_legacy = entries(&db, 1).unwrap();
+        assert!(with_legacy.iter().any(|entry| entry.name == "异常快照" && entry.classroom_id.is_none() && entry.classroom_name.is_none()));
+    }
+
+    #[test]
+    fn rotation_skips_only_obsolete_locks_and_reports_valid_lock_conflicts() {
+        let mut db = fixture();
+        let mut base = new_draft(snapshot(&db, 1, 1, None).unwrap(), 1);
+        base.assignments = vec![
+            Assignment { student_id: 1, position_id: 4, locked: true },
+            Assignment { student_id: 2, position_id: 6, locked: true },
+        ];
+        let base_id = save(&mut db, base, true).unwrap().id.unwrap();
+        db.execute("UPDATE seat_classroom SET podium='front'", []).unwrap();
+        let input = prepare_rotation(&db, base_id, vec![], None, true, 5).unwrap();
+        assert!(input.2.is_empty());
+        assert!(regenerate_rotation(input.0, input.1, input.2, 5).err().unwrap().starts_with("锁座冲突："));
+        db.execute_batch("UPDATE seat_position SET kind='unavailable' WHERE id=4;
+            UPDATE seat_student SET active=0 WHERE id=2").unwrap();
+        let (plan, context, skipped) = prepare_rotation(&db, base_id, vec![], None, true, 5).unwrap();
+        assert!(plan.assignments.is_empty());
+        assert_eq!(skipped, [
+            "已跳过「测试甲」的锁座：原座位不可用",
+            "已跳过「测试乙」的锁座：学生不在当前名单中",
+        ]);
+        let result = regenerate_rotation(plan, context, skipped, 5).unwrap();
+        assert_eq!(serde_json::to_value(result.report).unwrap()["comparison_status"], "not_comparable");
+        assert_eq!(result.skipped_locks.len(), 2);
+    }
+
+    #[test]
+    fn rotation_confirmation_guards_base_revision_replacement_and_saved_draft_data() {
+        let mut db = fixture();
+        let base = generate(snapshot(&db, 1, 1, None).unwrap(), 1).unwrap();
+        let base = save(&mut db, base, true).unwrap();
+        let base_id = base.id.unwrap();
+        let rotation = |db: &Connection| {
+            let (plan, context, skipped) = prepare_rotation(db, base_id, vec![], None, true, 4).unwrap();
+            let expected = ExpectedActivePlan { id: context.base_plan_id, revision: context.base_plan_revision };
+            (regenerate_rotation(plan, context, skipped, 4).unwrap().plan, expected)
+        };
+        let (plan, expected) = rotation(&db);
+        let saved_draft = save(&mut db, plan, false).unwrap();
+        let mut updated = base;
+        updated.name = "教师在原地调整".into();
+        save_active(&mut db, updated).unwrap();
+        let stale_base = "当前启用方案已变更，请重新生成轮换草稿后再确认启用";
+        assert_eq!(confirm_rotation(&mut db, saved_draft.clone(), expected).unwrap_err(), stale_base);
+        assert!(!read(&db, base_id).unwrap().archived);
+
+        let (plan, expected) = rotation(&db);
+        let saved = save(&mut db, plan.clone(), false).unwrap();
+        db.execute("UPDATE seat_student SET name='新名称' WHERE id=1", []).unwrap();
+        let stale_data = "排座资料已变化，请重新生成轮换草稿";
+        assert_eq!(confirm_rotation(&mut db, saved.clone(), expected).unwrap_err(), stale_data);
+        assert_eq!(confirm_rotation(&mut db, plan, expected).unwrap_err(), stale_data);
+        assert!(!read(&db, base_id).unwrap().archived);
+        assert!(!read(&db, saved.id.unwrap()).unwrap().confirmed);
+
+        let (plan, expected) = rotation(&db);
+        let replacement = generate(snapshot(&db, 1, 1, None).unwrap(), 3).unwrap();
+        let duplicate_id = insert(&db, &replacement, "confirmed").unwrap();
+        assert_eq!(confirm_rotation(&mut db, plan.clone(), expected).unwrap_err(), stale_base);
+        assert!(!read(&db, duplicate_id).unwrap().archived);
+        let replacement_id = save(&mut db, replacement, true).unwrap().id.unwrap();
+        assert_eq!(confirm_rotation(&mut db, plan, expected).unwrap_err(), stale_base);
+        assert!(!read(&db, replacement_id).unwrap().archived);
+
+        let (plan, context, skipped) = prepare_rotation(&db, replacement_id, vec![], None, true, 4).unwrap();
+        let expected = ExpectedActivePlan { id: context.base_plan_id, revision: context.base_plan_revision };
+        let new_plan = regenerate_rotation(plan, context, skipped, 4).unwrap().plan;
+        let activated = confirm_rotation(&mut db, new_plan, expected).unwrap();
+        assert!(activated.confirmed && !activated.archived);
+        assert!(read(&db, replacement_id).unwrap().archived);
     }
 
     #[test]

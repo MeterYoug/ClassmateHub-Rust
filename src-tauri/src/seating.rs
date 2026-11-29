@@ -1,6 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
+#[path = "rotation.rs"]
+mod rotation;
+pub use rotation::{
+    back_row_depths, deskmate_pairs, evaluate_rotation, generate_rotation, DeskmateHistory,
+    RotationReference, RotationReport,
+};
+
 pub const ENGINE_VERSION: u32 = 1;
 const SEARCH_BUDGET: usize = 200_000;
 

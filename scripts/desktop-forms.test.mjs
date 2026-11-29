@@ -799,3 +799,263 @@ test('seating opens plan list by default and guards returning to list when unsav
   assert.equal(form.plan.value, null)
   assert.equal(form.dirty.value, false)
 })
+
+async function mountRotation(t) {
+  const calls = []
+  const entries = [
+    { id: 10, name: '本轮', confirmed: true, archived: false, classroom_id: 1 },
+    { id: 11, name: '同教室历史', confirmed: true, archived: true, classroom_id: 1 },
+    { id: 12, name: '其他教室历史', confirmed: true, archived: true, classroom_id: 2 },
+    { id: 13, name: '普通草稿', confirmed: false, archived: false, classroom_id: 1 },
+    { id: 14, name: '其他班历史', confirmed: true, archived: true, classroom_id: 1, class_id: 2 },
+  ]
+  const context = { base_plan_id: 10, base_plan_revision: 3, base_plan_name: '本轮', reference_plan_ids: [10, 11] }
+  const detail = (id = null) => ({
+    id,
+    revision: id == null ? 0 : 3,
+    name: '本轮',
+    confirmed: id === 10,
+    archived: false,
+    source: 'offline',
+    seed: 7,
+    assignments: [{ student_id: 1, position_id: 1, locked: false }, { student_id: 2, position_id: 2, locked: false }],
+    ratings: [],
+    snapshot: { class_id: 1, classroom_id: 1, exam_id: 8, rows: 1, columns: 2, podium_front: true, classroom_name: '一楼教室', positions: [], students: [], warnings: [] },
+  })
+  const report = (changed = 0) => ({
+    comparison_status: changed ? 'improved' : 'not_improved',
+    seated_count: 2,
+    total_students: 2,
+    comparable_students: 2,
+    changed_count: changed,
+    consecutive_back_count: changed ? 0 : 1,
+    consecutive_back_student_ids: changed ? [] : [1],
+    repeated_deskmate_pairs: 1,
+    repeated_deskmate_occurrences: 3,
+    repeated_pairs: [{ first_student_id: 1, second_student_id: 2, first_name: '测试甲', second_name: '测试乙', count: 3 }],
+    baseline_soft_score: 100,
+    current_soft_score: 100,
+  })
+  const drafts = (plan, result = report()) => ({ plan, context, report: result, skipped_locks: ['已跳过「测试甲」的锁座：原座位不可用'] })
+  const handlers = {
+    list_records: () => [{ id: 1, name: '一楼教室', active: true, is_default: true }],
+    list_exams: () => [{ id: 8, name: '基准考试' }, { id: 9, name: '当前考试', rank_grading: true, is_current: true }],
+    list_plans: () => entries,
+    inspect_plan_inputs: () => [],
+    list_ai_profiles: () => ({ profiles: [], default_id: null }),
+    open_plan: ({ id }) => detail(id),
+    generate_rotation_plan: () => drafts(detail()),
+    regenerate_rotation_plan: ({ plan, seed }) => drafts({ ...plan, seed }, report(2)),
+    evaluate_rotation: ({ plan }) => ({ ...report(plan.assignments[0].position_id === 1 ? 0 : 2), baseline_soft_score: null }),
+    adjust_plan: ({ plan }) => ({
+      ...plan,
+      assignments: plan.assignments.map(item => ({ ...item, position_id: 3 - item.position_id })),
+    }),
+    save_plan: ({ plan, confirm }) => ({ ...plan, id: 20, revision: 1, confirmed: confirm }),
+    prepare_ai: () => ({ id: 99 }),
+    cancel_ai: () => null,
+    run_ai: () => ({ status: 'success', plan: { ...detail(), source: 'ai' } }),
+    fallback_ai: () => detail(),
+    new_manual_plan: () => detail(),
+  }
+  t.mock.method(ElMessageBox, 'confirm', async () => {})
+  for (const method of ['warning', 'success', 'info', 'error']) t.mock.method(ElMessage, method, () => {})
+  const form = await mount(t, Seating, { classId: 1 }, (command, args) => {
+    calls.push([command, JSON.parse(JSON.stringify(args ?? {}))])
+    return handlers[command]?.(args)
+  })
+  const generate = async () => {
+    await form.openRotation(entries[0])
+    await form.generateRotation()
+  }
+  return { form, calls, handlers, entries, context, report, detail, generate }
+}
+
+test('rotation setup is restricted to the active plan and filters confirmed history by class and room', async t => {
+  const { form, calls, entries, handlers, detail } = await mountRotation(t)
+  for (const item of entries.slice(1)) {
+    assert.equal(form.canGenerateRotation(item), false)
+    await form.openRotation(item)
+    assert.equal(form.rotationBase.value, null)
+  }
+  await form.openHistoryItem(entries[0])
+  assert.equal(form.canGenerateRotation(form.plan.value), true)
+  form.editingActive.value = true
+  await form.openRotation(form.plan.value)
+  assert.equal(form.rotationBase.value, null)
+  form.editingActive.value = false
+  await form.openRotation(form.plan.value)
+  assert.equal(form.rotationBase.value.snapshot.classroom_name, '一楼教室')
+  assert.deepEqual(form.rotationHistory.value.map(item => item.id), [11])
+  assert.equal(form.rotationExamId.value, 8)
+  handlers.open_plan = ({ id }) => {
+    const plan = detail(id)
+    plan.snapshot.exam_id = 100
+    return plan
+  }
+  await form.openRotation(entries[0])
+  assert.equal(form.rotationExamId.value, null)
+  form.rotationExamId.value = 9
+  form.rotationHistoryIds.value = [11]
+  await form.generateRotation()
+  assert.deepEqual(calls.find(([command]) => command === 'generate_rotation_plan')[1], {
+    basePlanId: 10, historyPlanIds: [11], examId: 9, keepLocks: true, seed: 7,
+  })
+  assert.equal(form.plan.value.name, '本轮 · 轮换草稿')
+  assert.equal(form.rotationBase.value, null)
+  assert.equal(form.rotationReport.value.repeated_deskmate_occurrences, 3)
+  assert.match(form.rotationStatus.value[1], /当前条件下未找到更优方案/)
+  assert.equal(form.rotationSkippedLocks.value.length, 1)
+  form.toggleRotationHighlight('back')
+  assert.deepEqual([...form.rotationHighlightedIds.value], [1])
+  form.toggleRotationHighlight('repeat')
+  assert.deepEqual([...form.rotationHighlightedIds.value], [1, 2])
+  form.toggleRotationHighlight('repeat')
+  assert.equal(form.rotationHighlightedIds.value.size, 0)
+})
+
+test('rotation statistics follow adjust, undo and redo and ignore out-of-order evaluations', async t => {
+  const { form, calls, handlers, report, context, generate } = await mountRotation(t)
+  await generate()
+  await form.adjust({ kind: 'move', from: 1, to: 2 })
+  await setImmediate()
+  assert.equal(form.rotationReport.value.changed_count, 2)
+  assert.equal(form.rotationReport.value.baseline_soft_score, 100)
+  const pending = []
+  handlers.evaluate_rotation = () => new Promise(resolve => pending.push(resolve))
+  form.restoreAdjustment(form.undoStack.value, form.redoStack.value)
+  form.restoreAdjustment(form.redoStack.value, form.undoStack.value)
+  pending[1](report(2))
+  await setImmediate()
+  pending[0](report(0))
+  await setImmediate()
+  assert.equal(form.rotationReport.value.changed_count, 2)
+  const evaluations = calls.filter(([command]) => command === 'evaluate_rotation').map(([, args]) => args)
+  assert.deepEqual(evaluations.map(args => args.plan.assignments[0].position_id), [2, 1, 2])
+  assert.ok(evaluations.every(args => JSON.stringify(args.context) === JSON.stringify(context)))
+})
+
+test('failed rotation evaluation clears stale status, blocks activation, and recovers on retry', async t => {
+  const { form, calls, handlers, report, context, generate } = await mountRotation(t)
+  await generate()
+  handlers.evaluate_rotation = () => ({ ...report(2), consecutive_back_count: 1, consecutive_back_student_ids: [1], baseline_soft_score: null })
+  await form.adjust({ kind: 'move', from: 1, to: 2 })
+  await setImmediate()
+  assert.equal(form.rotationReport.value.changed_count, 2)
+  assert.equal(form.rotationStatus.value[1], '轮换已改善')
+  form.toggleRotationHighlight('back')
+  assert.deepEqual([...form.rotationHighlightedIds.value], [1])
+
+  handlers.evaluate_rotation = () => Promise.reject(new Error('应用已锁定，请先输入密码解锁'))
+  form.restoreAdjustment(form.undoStack.value, form.redoStack.value)
+  assert.equal(form.rotationReport.value, null)
+  assert.equal(form.rotationStatus.value, undefined)
+  assert.equal(form.rotationHighlightedIds.value.size, 0)
+  assert.equal(form.rotationRefreshing.value, true)
+  await setImmediate()
+  assert.equal(form.rotationReport.value, null)
+  assert.equal(form.rotationStatus.value, undefined)
+  assert.equal(form.rotationRefreshing.value, false)
+  assert.match(form.rotationReportError.value, /应用已锁定/)
+  assert.deepEqual(form.rotationContext.value, context)
+  assert.equal(form.plan.value.assignments[0].position_id, 1)
+
+  const savesBefore = calls.filter(([command]) => command === 'save_plan').length
+  await form.save(true)
+  assert.equal(calls.filter(([command]) => command === 'save_plan').length, savesBefore)
+
+  handlers.evaluate_rotation = () => report(0)
+  await form.refreshRotationReport()
+  assert.equal(form.rotationReportError.value, '')
+  assert.equal(form.rotationReport.value.changed_count, 0)
+  assert.equal(form.rotationReport.value.baseline_soft_score, 100)
+})
+
+test('rotation regeneration and draft saves carry the frozen context until activation or reopening', async t => {
+  const { form, calls, handlers, context, generate } = await mountRotation(t)
+  await generate()
+  form.plan.value.assignments[0].locked = true
+  await form.shuffleBatch()
+  await form.regenerate()
+  assert.equal(calls.filter(([command]) => command === 'regenerate_plan').length, 0)
+  const regenerations = calls.filter(([command]) => command === 'regenerate_rotation_plan')
+  assert.equal(regenerations.length, 2)
+  for (const [, args] of regenerations) {
+    assert.deepEqual(args.context, context)
+    assert.equal(args.plan.assignments[0].locked, true)
+  }
+  assert.equal(form.rotationSkippedLocks.value.length, 1)
+  await form.save(false)
+  assert.equal(form.plan.value.id, 20)
+  assert.deepEqual(form.rotationContext.value, context)
+  assert.equal(calls.find(([command]) => command === 'save_plan')[1].expectedActive, undefined)
+  const save = handlers.save_plan
+  handlers.save_plan = () => { throw new Error('当前启用方案已变更，请重新生成轮换草稿后再确认启用') }
+  await form.save(true)
+  assert.deepEqual(form.rotationContext.value, context)
+  handlers.save_plan = save
+  await form.save(true)
+  assert.deepEqual(calls.filter(([command]) => command === 'save_plan').at(-1)[1].expectedActive, { id: 10, revision: 3 })
+  assert.equal(form.rotationContext.value, null)
+  assert.equal(form.rotationReport.value, null)
+  await generate()
+  await form.save(false)
+  await form.backToList()
+  await form.openHistoryItem({ id: 20 })
+  assert.equal(form.plan.value.id, 20)
+  assert.equal(form.rotationContext.value, null)
+})
+
+test('rotation stays on AI cancellation and failure and clears when AI or ordinary generation replaces the draft', async t => {
+  const { form, calls, handlers, context, detail, generate } = await mountRotation(t)
+  await generate()
+  await form.prepareAi(true)
+  assert.deepEqual(calls.find(([command]) => command === 'prepare_ai')[1].prior, JSON.parse(JSON.stringify(form.plan.value)))
+  await form.cancelAi()
+  assert.deepEqual(form.rotationContext.value, context)
+  const success = handlers.run_ai
+  handlers.run_ai = () => ({ status: 'failed', reason: '测试失败' })
+  await form.prepareAi(true)
+  await form.confirmAi()
+  assert.deepEqual(form.rotationContext.value, context)
+  await form.manualFallback()
+  assert.equal(form.rotationContext.value, null)
+  await generate()
+  handlers.run_ai = success
+  await form.prepareAi(true)
+  await form.confirmAi()
+  assert.equal(form.rotationContext.value, null)
+  assert.equal(form.plan.value.source, 'ai')
+  await generate()
+  handlers.new_manual_plan = () => ({ ...detail(), assignments: [] })
+  await form.generate(true)
+  assert.equal(form.rotationContext.value, null)
+})
+
+test('rotation statistics, configuration and errors are translated across the five languages', t => {
+  const previous = locale.value
+  t.after(() => setLocale(previous))
+  const messages = [
+    '生成轮换草稿', '基准方案', '历史参考方案', '保留当前方案的已锁定座位', '轮换统计概览',
+    '正在更新轮换统计…', '统计暂不可用', '重试统计', '轮换统计暂不可用，请重试刷新后再确认启用',
+    '轮换已改善',
+    '当前条件下未找到更优方案，已保留符合硬约束与软规则的合法排座方案',
+    '因名单、布局或规则变化，无法与原方案整班对比，已展示当前实测统计',
+    '当前为部分入座状态，全部入座后再评估整班轮换效果',
+    '当前启用方案已变更，请重新生成轮换草稿后再确认启用',
+    '排座资料已变化，请重新生成轮换草稿',
+    '请基于当前已启用的方案生成轮换草稿',
+    '轮换参考方案须为同班、同教室的已确认方案',
+  ]
+  for (const { id } of languages) {
+    setLocale(id)
+    const localized = localizeMessage('已跳过「Test student」的锁座：原座位不可用')
+    assert.equal(localized, translate('已跳过「{0}」的锁座：原座位不可用', 'Test student'))
+    assert.ok(localized.includes('Test student'))
+    assert.equal(localizeMessage('2 对 / 累计 3 次'), translate('{0} 对 / 累计 {1} 次', 2, 3))
+    for (const message of messages) {
+      assert.equal(localizeMessage(message), translate(message), id)
+      if (id !== 'zh-Hans') assert.notEqual(translate(message), message, id)
+    }
+  }
+})
