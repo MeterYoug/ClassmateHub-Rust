@@ -1,6 +1,6 @@
 <script setup>
 import { elementLocale, languages, locale, localizeMessage, setLocale, t } from './i18n.js'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ElButton, ElConfigProvider, ElIcon, ElOption, ElSelect, ElTag } from 'element-plus'
@@ -39,6 +39,10 @@ const workspaceReady = ref(false)
 const checkingLock = ref(false)
 const startupError = ref('')
 const lockPending = ref(false)
+const lockFailed = ref(false)
+const workspaceConcealed = computed(() => !!appLock.value?.locked || lockPending.value)
+provide('workspaceConcealed', workspaceConcealed)
+provide('workspaceLockFailed', lockFailed)
 const closeBlocked = ref(false)
 const activityEvents = ['pointerdown', 'keydown', 'wheel', 'touchstart']
 const navigationBlocked = computed(() => activePage.value?.isBusy() ?? false)
@@ -198,7 +202,7 @@ async function confirmLeave(message) {
 async function handleGlobalClassChange(nextId) {
   const normalized = nextId ? Number(nextId) : null
   if (normalized === selectedClassId.value || navigationBlocked.value) return
-  if (!(await confirmLeave('切换班级会放弃当前页面未保存的修改，确定继续吗？')) || appLock.value?.locked) return
+  if (!(await confirmLeave('切换班级会放弃当前页面未保存的修改，确定继续吗？')) || workspaceConcealed.value) return
   selectedClassId.value = normalized
 }
 
@@ -209,7 +213,7 @@ async function navigate(target, section = 'classes', importStudents = false) {
     return
   }
   if (navigationBlocked.value) return
-  if (!(await confirmLeave('有未保存的修改，确定放弃并切换页面吗？')) || appLock.value?.locked) return
+  if (!(await confirmLeave('有未保存的修改，确定放弃并切换页面吗？')) || workspaceConcealed.value) return
 
   if (target === 'management') managementSection.value = section
   openImport.value = importStudents
@@ -254,11 +258,13 @@ function updateLockSettings(status) {
 async function lockWorkspace() {
   if (lockPending.value || !appLock.value?.enabled || appLock.value.locked) return
   lockPending.value = true
+  lockFailed.value = false
   clearTimeout(idleTimer)
   try {
     appLock.value = await invoke('lock_app')
   } catch (error) {
     closeBlocked.value = false
+    lockFailed.value = true
     notifyError(error)
     scheduleIdleLock()
   } finally {
@@ -330,8 +336,8 @@ onBeforeUnmount(() => {
   <ElConfigProvider :locale="elementLocale()">
     <div
       v-if="workspaceReady"
-      v-show="!appLock.locked"
-      :inert="appLock.locked"
+      v-show="!workspaceConcealed"
+      :inert="workspaceConcealed"
       class="app-shell"
     >
       <aside class="sidebar">

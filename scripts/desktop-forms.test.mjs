@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { createRenderer } from 'vue'
-import { compileScript, parse } from 'vue/compiler-sfc'
+import { createRenderer, h, nextTick, provide, reactive, ref } from 'vue'
+import { compileScript, compileTemplate, parse } from 'vue/compiler-sfc'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
@@ -15,9 +15,20 @@ import { subjectLabel } from '../src/classOptions.js'
 // Exercise the component setup and IPC payloads without opening a desktop window.
 registerHooks({
   load(url, context, next) {
-    if (!url.endsWith('.vue')) return next(url, context)
+    const rendered = url.endsWith('.vue?render')
+    if (!url.endsWith('.vue') && !rendered) return next(url, context)
     const file = new URL(url)
     const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file.pathname })
+    if (rendered) {
+      const script = compileScript(descriptor, { id: file.pathname, genDefaultAs: 'component' })
+      const template = compileTemplate({
+        id: file.pathname, filename: file.pathname, source: descriptor.template.content,
+        compilerOptions: { bindingMetadata: script.bindings },
+      })
+      assert.deepEqual(template.errors, [])
+      const source = `${script.content}\n${template.code}\ncomponent.render = render\nexport default component`
+      return { format: 'module', source, shortCircuit: true }
+    }
     return { format: 'module', source: compileScript(descriptor, { id: file.pathname }).content, shortCircuit: true }
   },
 })
@@ -28,8 +39,136 @@ const { default: Seating } = await import('../src/Seating.vue')
 const { default: App } = await import('../src/App.vue')
 const { default: LockScreen } = await import('../src/LockScreen.vue')
 const { default: SecurityLock } = await import('../src/SecurityLock.vue')
+const { default: ClassroomView } = await import('../src/ClassroomMode.vue?render')
+const { default: AppView } = await import('../src/App.vue?render')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
 globalThis.window = Object.assign(new EventTarget(), { atob, btoa, crypto })
+
+function findNodes(node, predicate) {
+  return [ ...(predicate(node) ? [node] : []), ...node.children.flatMap(child => findNodes(child, predicate)) ]
+}
+
+function contentOf(node) {
+  return node.text + node.children.map(contentOf).join('')
+}
+
+// Render the actual templates into a small in-memory DOM while keeping native fullscreen controllable.
+function createTestDom(t) {
+  globalThis.Document = class extends EventTarget {}
+  globalThis.ShadowRoot = class {}
+  const doc = Object.assign(new Document(), { fullscreenEnabled: true, fullscreenElement: null, activeElement: null })
+  globalThis.document = doc
+  let app
+  t.after(() => {
+    app?.unmount()
+    delete globalThis.document
+    delete globalThis.Document
+    delete globalThis.ShadowRoot
+  })
+  const setFullscreen = element => {
+    doc.fullscreenElement = element
+    doc.dispatchEvent(new Event('fullscreenchange'))
+  }
+  doc.exitFullscreen = async () => setFullscreen(null)
+  function element(tag, text = '') {
+    return {
+      tag, text, children: [], parent: null, props: {}, style: {},
+      get isConnected() { return tag === 'root' || !!this.parent?.isConnected },
+      get tabIndex() { return Number(this.props.tabindex ?? (['button', 'input', 'select'].includes(tag) ? 0 : -1)) },
+      get options() { return this.children.filter(child => child.tag === 'option') },
+      addEventListener() {},
+      focus() {
+        doc.activeElement = this
+        const event = new Event('focusin')
+        Object.defineProperty(event, 'target', { value: this })
+        doc.dispatchEvent(event)
+      },
+      contains(target) { return target === this || this.children.some(child => child.contains(target)) },
+      getRootNode() { return doc },
+      querySelectorAll() { return findNodes(this, node => node !== this && node.tabIndex >= 0) },
+      querySelector(selector) {
+        const id = selector.match(/^\[data-classroom-student="(\d+)"\]$/)?.[1]
+        return findNodes(this, node => String(node.props['data-classroom-student']) === id)[0]
+      },
+      matches(selector) { return selector === ':disabled' && !!this.props.disabled },
+      closest() { return ['button', 'input', 'select'].includes(tag) ? this : null },
+      getClientRects() { return this.style.display === 'none' ? [] : [{}] },
+      requestFullscreen: async function () { setFullscreen(this) },
+    }
+  }
+  function remove(node) {
+    if (!node.parent) return
+    node.parent.children.splice(node.parent.children.indexOf(node), 1)
+    node.parent = null
+  }
+  const host = createRenderer({
+    createElement: tag => element(tag),
+    createText: text => element('#text', text),
+    createComment: () => element('#comment'),
+    setText: (node, text) => { node.text = text },
+    setElementText: (node, text) => {
+      node.children.forEach(child => { child.parent = null })
+      node.children = []
+      node.text = text
+    },
+    patchProp: (node, key, _previous, value) => {
+      node.props[key] = value
+      if (key === 'value') node.value = value
+    },
+    insert(node, parent, anchor = null) {
+      remove(node)
+      const index = anchor ? parent.children.indexOf(anchor) : parent.children.length
+      parent.children.splice(index, 0, node)
+      node.parent = parent
+    },
+    remove,
+    parentNode: node => node.parent,
+    nextSibling(node) { return node.parent?.children[node.parent.children.indexOf(node) + 1] ?? null },
+  })
+  const root = element('root')
+  function mount(component, props) {
+    app = host.createApp(component, props)
+    app.mount(root)
+  }
+  return { doc, root, mount, setFullscreen, element }
+}
+
+function withTemplateState(component, capture, replacements = {}) {
+  return {
+    ...component,
+    setup(props, context) {
+      const state = component.setup(props, context)
+      capture(state)
+      const bindings = { ...state, ...replacements }
+      Object.defineProperty(bindings, '__isScriptSetup', { value: true })
+      return bindings
+    },
+  }
+}
+
+const classroomControls = {
+  ElButton: 'button', ElInput: 'input', ElCheckbox: 'label', ElRadioButton: 'button', ElRadioGroup: 'div', ElTag: 'span',
+}
+
+const projectionFixture = {
+  rows: 1, columns: 3, podiumSide: 'left', podiumFront: true,
+  positions: [
+    { id: 1, row: 1, column: 1, kind: 'seat' },
+    { id: 2, row: 1, column: 2, kind: 'seat' },
+    { id: 3, row: 1, column: 3, kind: 'aisle' },
+  ],
+  seatedStudents: [
+    { id: 1, name: '测试同名', positionId: 1, row: 1, column: 1 },
+    { id: 2, name: '测试同名', positionId: 2, row: 1, column: 2 },
+  ],
+}
+
+function pressKey(key, target, attributes = {}) {
+  const event = Object.assign(new Event('keydown', { cancelable: true }), { key, ...attributes })
+  if (target) Object.defineProperty(event, 'target', { value: target })
+  window.dispatchEvent(event)
+  return event
+}
 
 async function mount(t, component, props, invoke, options) {
   mockIPC(invoke, options)
@@ -138,7 +277,7 @@ test('shortcut lock keeps the editor and blocks closing with a draft while locke
   await state.enterWorkspace(unlocked)
   assert.equal(calls.filter(command => command === 'dashboard_summary').length, 2)
   const appSource = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
-  assert.match(appSource, /v-if="workspaceReady"\s+v-show="!appLock\.locked"\s+:inert="appLock\.locked"/)
+  assert.match(appSource, /v-if="workspaceReady"\s+v-show="!workspaceConcealed"\s+:inert="workspaceConcealed"/)
   assert.match(appSource, /:close-blocked="closeBlocked"/)
 })
 
@@ -156,6 +295,7 @@ test('closing is blocked during a pending lock with a draft and allowed after lo
   state.activePage.value = { hasUnsavedChanges: () => true }
   const locking = state.lockWorkspace()
   assert.equal(state.lockPending.value, true)
+  assert.equal(state.workspaceConcealed.value, true)
   await emit('tauri://close-requested')
   await setImmediate()
   assert.equal(confirm.mock.callCount(), 0)
@@ -1058,4 +1198,200 @@ test('rotation statistics, configuration and errors are translated across the fi
       if (id !== 'zh-Hans') assert.notEqual(translate(message), message, id)
     }
   }
+})
+
+test('classroom receives only valid projected seats from a draft and changing the plan ends the session', async t => {
+  t.mock.method(ElMessageBox, 'confirm', async () => {})
+  const plan = {
+    id: null, name: '私有方案名称', confirmed: false, seed: 1,
+    assignments: [
+      { student_id: 1, position_id: 1, locked: true },
+      { student_id: 2, position_id: 3, locked: false },
+      { student_id: 1, position_id: 2, locked: false },
+    ],
+    snapshot: {
+      class_id: 1, rows: 1, columns: 3, podium_side: 'left', podium_front: true, classroom_name: '私有教室',
+      students: [
+        { id: 1, name: '测试同名', student_no: 'private-id', gender: 'M', vision: 2, discipline: 3, score_level: 'A' },
+        { id: 2, name: '走道同学', student_no: 'private-other-id' },
+      ],
+      positions: projectionFixture.positions.map(position => ({ ...position, desk: 'private-group' })),
+    },
+  }
+  const state = await mount(t, Seating, { classId: 1 }, command => {
+    if (command === 'list_ai_profiles') return { profiles: [], default_id: null }
+    if (command === 'open_plan') return plan
+    return []
+  })
+  await state.openHistoryItem({ id: 11 })
+  state.dirty.value = true
+  state.openClassroom()
+  assert.equal(state.classroomOpen.value, true)
+  assert.deepEqual(state.classroomProjection.value, { ...projectionFixture, seatedStudents: projectionFixture.seatedStudents.slice(0, 1) })
+  state.classroomOpen.value = false
+  assert.equal(state.dirty.value, true)
+  state.openClassroom()
+  await state.openHistoryItem({ id: 12 })
+  assert.equal(state.classroomOpen.value, false)
+  state.plan.value.snapshot.class_id = 2
+  state.openClassroom()
+  assert.equal(state.classroomOpen.value, false)
+})
+
+test('classroom search, keyboard, focus, and last non-repeated pick work in the rendered session', async t => {
+  const dom = createTestDom(t)
+  const origin = dom.element('button')
+  origin.parent = dom.root
+  origin.focus()
+  const open = ref(true)
+  let state
+  const component = withTemplateState(ClassroomView, value => { state = value }, classroomControls)
+  dom.mount({ setup: () => () => open.value ? h(component, {
+    projection: projectionFixture, randomFn: () => 0, onClose: () => { open.value = false },
+  }) : null })
+  await nextTick()
+  const dialog = state.root.value
+  assert.equal(dom.doc.activeElement, dialog)
+  origin.focus()
+  assert.equal(dom.doc.activeElement, dialog)
+  assert.equal(findNodes(dialog, node => node.props['data-classroom-student'] != null).length, 2)
+  assert.doesNotMatch(contentOf(dialog), /私有|private/)
+  const first = pressKey('Tab', dialog)
+  assert.ok(first.defaultPrevented)
+  const firstControl = dom.doc.activeElement
+  const reverse = pressKey('Tab', firstControl, { shiftKey: true })
+  assert.ok(reverse.defaultPrevented)
+  assert.notEqual(dom.doc.activeElement, firstControl)
+  const button = findNodes(dialog, node => node.tag === 'button' && contentOf(node) === '随机点名')[0]
+  assert.ok(button)
+  assert.equal(pressKey(' ', button).defaultPrevented, false)
+  assert.equal(pressKey(' ', dialog, { repeat: true }).defaultPrevented, false)
+  assert.deepEqual(state.calledIds.value, [])
+
+  state.locateQuery.value = '002'
+  assert.equal(state.matchedIds.value.size, 0)
+  state.locateQuery.value = '测试同名'
+  assert.deepEqual([...state.matchedIds.value], [1, 2])
+  state.teacher.value = true
+  await nextTick()
+  assert.deepEqual(findNodes(dialog, node => node.props['data-classroom-student'] != null)
+    .map(node => node.props['data-classroom-student']), [2, 1])
+  pressKey(' ', dialog)
+  pressKey(' ', dialog)
+  await nextTick()
+  assert.deepEqual(state.calledIds.value, [1, 2])
+  assert.match(contentOf(dialog), /当前点名测试同名第 1 排 第 2 座/)
+  assert.match(contentOf(dialog), /本节课全班已点完/)
+  assert.equal(state.pickRandom(), null)
+  assert.equal(state.currentPicked.value.id, 2)
+  state.resetRollCall()
+  await nextTick()
+  assert.doesNotMatch(contentOf(dialog), /本节课全班已点完|当前点名/)
+  state.pickRandom()
+  pressKey('Escape', dialog)
+  await setImmediate()
+  assert.equal(open.value, false)
+  assert.equal(dom.doc.activeElement, origin)
+  dom.doc.fullscreenEnabled = false
+  open.value = true
+  await nextTick()
+  assert.deepEqual(state.calledIds.value, [])
+  assert.doesNotMatch(contentOf(state.root.value), /切换全屏/)
+  assert.match(contentOf(state.root.value), /随机点名/)
+})
+
+test('pending App lock hides the rendered shell before exiting classroom fullscreen and resumes the same session', async t => {
+  desktopWindow(t)
+  const dom = createTestDom(t)
+  const pending = Promise.withResolvers()
+  const failed = Promise.withResolvers()
+  const lateLock = Promise.withResolvers()
+  const lockAttempts = [pending, failed, lateLock]
+  let app, classroom
+  const notices = t.mock.method(ElMessage, 'error', () => {})
+  mockIPC(command => {
+    if (command === 'app_lock_status') return unlocked
+    if (command === 'lock_app') {
+      assert.equal(app.workspaceConcealed.value, true)
+      return lockAttempts.shift().promise
+    }
+    return []
+  }, { shouldMockEvents: true })
+  const classroomView = withTemplateState(ClassroomView, value => { classroom = value }, classroomControls)
+  dom.mount(withTemplateState(AppView, value => { app = value }, {
+    ElConfigProvider: 'div', ElButton: 'button', ElIcon: 'span', ElOption: 'option', ElSelect: 'select', ElTag: 'span',
+    Seating: { setup(_props, { expose }) {
+      expose({ isBusy: () => false, hasUnsavedChanges: () => true })
+      return () => h(classroomView, { projection: projectionFixture, randomFn: () => 0 })
+    } },
+    LockScreen: 'div',
+  }))
+  t.after(clearMocks)
+  await setImmediate()
+  app.page.value = 'seating'
+  await nextTick()
+  const shell = findNodes(dom.root, node => node.props.class === 'app-shell')[0]
+  const dialog = classroom.root.value
+  const fullscreenExits = []
+  dom.doc.exitFullscreen = async () => {
+    fullscreenExits.push([dom.doc.fullscreenElement, shell.style.display, shell.props.inert, dialog.style.display])
+    dom.setFullscreen(null)
+  }
+  await classroom.toggleFullscreen()
+  assert.equal(dom.doc.fullscreenElement, dialog)
+  assert.equal(pressKey('Escape', dialog).defaultPrevented, false)
+  await classroom.toggleFullscreen()
+  assert.equal(dom.doc.fullscreenElement, null)
+  assert.equal(classroom.root.value, dialog)
+  fullscreenExits.length = 0
+  await classroom.toggleFullscreen()
+  classroom.pickRandom()
+  const lockShortcut = pressKey('L', dialog, { code: 'KeyL', ctrlKey: true, shiftKey: true })
+  assert.ok(lockShortcut.defaultPrevented)
+  assert.equal(pressKey(' ', dialog).defaultPrevented, false)
+  await setImmediate()
+  assert.equal(app.lockPending.value, true)
+  assert.equal(app.appLock.value.locked, false)
+  assert.deepEqual(fullscreenExits, [[dialog, 'none', true, 'none']])
+  assert.deepEqual(classroom.calledIds.value, [1])
+  pending.resolve(locked)
+  await setImmediate()
+  assert.equal(shell.style.display, 'none')
+  await app.enterWorkspace(unlocked)
+  await setImmediate()
+  assert.equal(shell.style.display, undefined)
+  assert.equal(classroom.root.value, dialog)
+  assert.equal(dom.doc.activeElement, dialog)
+  assert.deepEqual(classroom.calledIds.value, [1])
+
+  const other = dom.element('div')
+  dom.setFullscreen(other)
+  const lockFailure = app.lockWorkspace()
+  await setImmediate()
+  assert.equal(shell.style.display, 'none')
+  assert.equal(fullscreenExits.length, 1)
+  assert.equal(dom.doc.fullscreenElement, other)
+  failed.reject('锁定失败')
+  await lockFailure
+  await setImmediate()
+  assert.equal(shell.style.display, undefined)
+  assert.equal(notices.mock.callCount(), 1)
+  assert.equal(classroom.root.value, dialog)
+  assert.match(contentOf(dialog), /锁定失败，请重试/)
+
+  dom.setFullscreen(null)
+  const lateFullscreen = Promise.withResolvers()
+  dialog.requestFullscreen = async () => {
+    await lateFullscreen.promise
+    dom.setFullscreen(dialog)
+  }
+  const entering = classroom.toggleFullscreen()
+  const locking = app.lockWorkspace()
+  await setImmediate()
+  assert.equal(fullscreenExits.length, 1)
+  lateFullscreen.resolve()
+  await entering
+  assert.deepEqual(fullscreenExits[1], [dialog, 'none', true, 'none'])
+  lateLock.resolve(locked)
+  await locking
 })

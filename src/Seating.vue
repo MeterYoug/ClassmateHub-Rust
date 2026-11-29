@@ -46,6 +46,7 @@ import {
   Unlock,
 } from '@element-plus/icons-vue'
 import { renderPlan } from './planExport.js'
+import ClassroomMode from './ClassroomMode.vue'
 import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
 
 const props = defineProps({
@@ -74,6 +75,7 @@ const selected = ref(null)
 const busy = ref(false)
 const dirty = ref(false)
 const teacher = ref(false)
+const classroomOpen = ref(false)
 const showBadges = ref(['gender', 'vision', 'score', 'discipline'])
 const findQuery = ref('')
 const inspectorOpen = ref(true)
@@ -148,6 +150,31 @@ const gridRows = computed(() => {
   }
   return rows
 })
+
+const classroomProjection = computed(() => {
+  const snapshot = plan.value?.snapshot
+  if (!snapshot || snapshot.class_id !== props.classId || loadedClassId !== props.classId) return null
+  const { rows, columns, podium_side: podiumSide, podium_front: podiumFront } = snapshot
+  const positions = snapshot.positions
+    .filter(({ row, column }) => row > 0 && column > 0 && row <= rows && column <= columns)
+    .map(({ id, row, column, kind }) => ({ id, row, column, kind }))
+  const seats = new Map(positions.filter(item => item.kind === 'seat').map(item => [item.id, item]))
+  const students = new Map(snapshot.students.map(item => [item.id, item.name]))
+  const seatedStudents = new Map()
+  for (const { position_id: positionId, student_id: id } of plan.value.assignments) {
+    const position = seats.get(positionId)
+    if (position && students.has(id) && !seatedStudents.has(id)) {
+      seatedStudents.set(id, { id, name: students.get(id), positionId, row: position.row, column: position.column })
+    }
+  }
+  return { rows, columns, podiumSide, podiumFront, positions, seatedStudents: [...seatedStudents.values()] }
+})
+
+function openClassroom(event) {
+  if (busy.value || !classroomProjection.value?.seatedStudents.length) return
+  event?.currentTarget?.focus?.()
+  classroomOpen.value = true
+}
 
 const total = computed(() => (plan.value?.ratings ?? []).reduce((sum, item) => sum + item.score, 0))
 const maximum = computed(() => (plan.value?.ratings ?? []).reduce((sum, item) => sum + item.maximum, 0))
@@ -286,6 +313,7 @@ async function loadHistory() {
 }
 
 function setPlan(value, changed = false, preserveRotation = false) {
+  classroomOpen.value = false
   rotationRequest += 1
   rotationBase.value = null
   if (!preserveRotation) {
@@ -800,6 +828,7 @@ function cellLabel(cell) {
 
 watch([() => props.classId, busy], () => {
   if (props.classId === loadedClassId) return
+  classroomOpen.value = false
   if (!busy.value) void run(() => loadClass(false))
 })
 
@@ -859,6 +888,9 @@ onMounted(() =>
 
         <div class="toolbar-right">
           <template v-if="plan">
+            <ElButton :disabled="busy || !classroomProjection?.seatedStudents.length" @click="openClassroom">
+              {{ t('课堂模式') }}
+            </ElButton>
             <ElButton :icon="Plus" :disabled="busy || !rooms.length" @click="generateDialog = true">{{ t('新建方案') }}</ElButton>
             <template v-if="editable && !editingActive">
               <ElTooltip :content="t('随机更换排座种子重新生成，保持已锁定的座位不动')" placement="bottom">
@@ -1529,6 +1561,12 @@ onMounted(() =>
         </div>
       </template>
     </ElDialog>
+    <ClassroomMode
+      v-if="classroomOpen && classroomProjection"
+      :projection="classroomProjection"
+      :initial-teacher="teacher"
+      @close="classroomOpen = false"
+    />
   </div>
 </template>
 
