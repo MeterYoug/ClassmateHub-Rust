@@ -42,6 +42,8 @@ const { default: SecurityLock } = await import('../src/SecurityLock.vue')
 const { default: ClassroomView } = await import('../src/ClassroomMode.vue?render')
 const { default: ReviewView } = await import('../src/ScoreReview.vue?render')
 const { default: ImportAssistant } = await import('../src/ExcelImportAssistant.vue')
+const { default: ClassroomGroups } = await import('../src/ClassroomGroups.vue')
+const { default: GroupProjectionView } = await import('../src/GroupProjection.vue?render')
 const { default: AppView } = await import('../src/App.vue?render')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
 globalThis.window = Object.assign(new EventTarget(), { atob, btoa, crypto })
@@ -1778,6 +1780,202 @@ test('import assistant drops late previews and native picks on exam or class cha
   assert.deepEqual(calls.filter(([command]) => command === 'discard_import_session').map(([, args]) => args.sessionToken), [
     'multi-sheet', 'late-picker',
   ])
+})
+
+const groupRosterFixture = {
+  students: [1, 2, 3, 4].map(id => ({
+    id, name: id <= 2 ? '同名' : '学生 ' + id, student_no: 'secret-' + id,
+    gender: '女', score_level: 'A', discipline: '重点关注',
+  })),
+  relations: [{ first: 1, second: 3, kind: 'avoid_pair' }], avoid_pair_count: 1, prefer_pair_count: 0,
+}
+
+test('group draft supports guarded moves, leader swaps, recovery of generation, and safe exports', async t => {
+  const calls = []
+  const drafts = reactive(new Map())
+  const confirms = []
+  const responses = [false, true]
+  t.mock.method(ElMessageBox, 'confirm', message => {
+    confirms.push(message)
+    return responses.shift() ? Promise.resolve() : Promise.reject('cancel')
+  })
+  t.mock.method(ElMessage, 'success', () => {})
+  const state = await mount(t, ClassroomGroups, { classId: 1, className: '测试班', drafts }, (command, args) => {
+    calls.push([command, args])
+    if (command === 'list_group_inputs') return groupRosterFixture
+    if (command === 'generate_groups') return {
+      groups: [{ member_ids: [1, 2], leader_id: null }, { member_ids: [3, 4], leader_id: null }],
+      max_group_size: 2,
+    }
+    return true
+  })
+  assert.equal(state.state.value.config.apply_relations, false)
+  Object.assign(state.state.value.config, { apply_relations: true, sizing: 'by_max_size', maxSize: 2 })
+  await state.generate()
+  assert.equal(calls.at(-1)[1].request.apply_relations, true)
+  state.moveStudent(1, 2)
+  assert.equal(state.error.value, '目标组已达到人数上限')
+  state.removeGroup(1)
+  assert.equal(state.error.value, '只能删除空组')
+  state.toggleLeader(1, 1)
+  state.toggleLeader(2, 3)
+  state.selectSwap(1)
+  state.selectSwap(3)
+  assert.deepEqual(state.groups.value.map(group => [group.member_ids, group.leader_id]), [[[3, 2], null], [[1, 4], null]])
+  state.undo()
+  assert.deepEqual(state.groups.value.map(group => [group.member_ids, group.leader_id]), [[[1, 2], 1], [[3, 4], 3]])
+  state.moveStudent(4, 0)
+  state.moveStudent(1, 2)
+  assert.equal(state.error.value, '这次移动或交换违反禁止同组关系')
+  assert.deepEqual(state.unassigned.value, [4])
+  state.renameStudent(1, '同名甲')
+  state.renameGroup(1, '讨论组')
+  state.addGroup()
+  assert.equal(state.groups.value.length, 3)
+  state.removeGroup(3)
+  await state.share('export')
+  assert.ok(!calls.some(([command]) => command === 'export_groups'))
+  await state.share('export')
+  assert.equal(confirms.length, 2)
+  assert.match(confirms[0], /1 名学生未分组/)
+  const exportPayload = calls.at(-1)[1]
+  assert.deepEqual(exportPayload.groups, [
+    { name: '讨论组', members: [{ display_name: '同名甲', is_leader: true }, { display_name: '同名', is_leader: false }] },
+    { name: '第 2 组', members: [{ display_name: '学生 3', is_leader: true }] },
+  ])
+  assert.doesNotMatch(JSON.stringify(exportPayload), /secret|student_no|score_level|discipline|重点关注/)
+  state.restoreGenerated()
+  assert.deepEqual(state.unassigned.value, [])
+  assert.deepEqual(state.groups.value.map(group => group.leader_id), [null, null])
+  assert.equal(state.groups.value[0].name, '')
+  state.undo()
+  assert.deepEqual(state.unassigned.value, [4])
+})
+
+test('group drafts persist by class across component mounts, prune missing IDs, and clear after recovery', async t => {
+  const dom = createTestDom(t)
+  const active = ref(true)
+  const classId = ref(1)
+  const drafts = reactive(new Map())
+  let phase = 0
+  let groups
+  mockIPC((command, args) => {
+    if (command === 'list_group_inputs') return args.classId === 1
+      ? { ...groupRosterFixture, students: groupRosterFixture.students.slice(phase) }
+      : { students: [], relations: [] }
+    if (command === 'generate_groups') return { groups: [{ member_ids: [1, 2, 3, 4] }], max_group_size: null }
+    return []
+  })
+  t.after(clearMocks)
+  const view = { ...ClassroomGroups, setup(props, context) {
+    groups = ClassroomGroups.setup(props, context)
+    return () => null
+  } }
+  dom.mount({ setup: () => () => active.value ? h(view, { classId: classId.value, drafts }) : null })
+  await setImmediate()
+  groups.state.value.config.groupCount = 1
+  await groups.generate()
+  groups.renameGroup(1, '留存的组名')
+  classId.value = 2
+  await setImmediate()
+  assert.equal(groups.draft.value, null)
+  active.value = false
+  await nextTick()
+  classId.value = 1
+  phase = 1
+  active.value = true
+  await setImmediate()
+  assert.equal(groups.groups.value[0].name, '留存的组名')
+  assert.deepEqual(groups.groups.value[0].member_ids, [2, 3, 4])
+  assert.equal(groups.rosterChanged.value, true)
+  groups.undo()
+  assert.ok(!groups.groups.value[0].member_ids.includes(1))
+
+  const app = await mount(t, App, {}, () => [])
+  app.groupDrafts.set(1, drafts.get(1))
+  app.groupDrafts.set(2, drafts.get(2))
+  await app.handleRecoveryChanged()
+  assert.equal(app.groupDrafts.size, 0)
+  const source = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+  assert.match(source, /@recovery-changed="handleRecoveryChanged"/)
+  assert.match(source, /<ClassroomGroups[\s\S]*?:drafts="groupDrafts"/)
+})
+
+test('group projection hides before delayed fullscreen exits and restores focus with Escape', async t => {
+  const dom = createTestDom(t)
+  const origin = dom.element('button')
+  origin.parent = dom.root
+  origin.focus()
+  const hidden = ref(false)
+  const lockFailed = ref(false)
+  const open = ref(true)
+  const pending = Promise.withResolvers()
+  let state
+  const view = withTemplateState(GroupProjectionView, value => { state = value }, { ElButton: 'button', ElTag: 'span' })
+  const shell = () => open.value ? h(view, {
+    groups: [{ name: '甲组', members: [{ display_name: '同名甲', is_leader: true, student_no: 'secret' }] }],
+    onClose: () => { open.value = false },
+  }) : null
+  dom.doc.fullscreenEnabled = false
+  dom.mount({ setup() {
+    provide('workspaceConcealed', hidden)
+    provide('workspaceLockFailed', lockFailed)
+    return shell
+  } })
+  await nextTick()
+  const dialog = state.root.value
+  const exits = []
+  dialog.requestFullscreen = async () => {
+    await pending.promise
+    dom.setFullscreen(dialog)
+  }
+  dom.doc.exitFullscreen = async () => {
+    exits.push([dialog.style.display, dialog.props.inert])
+    dom.setFullscreen(null)
+  }
+  state.canFullscreen.value = true
+  const fullscreen = state.enterFullscreen()
+  hidden.value = true
+  await nextTick()
+  assert.equal(dialog.style.display, 'none')
+  pending.resolve()
+  await fullscreen
+  assert.equal(dom.doc.fullscreenElement, null)
+  assert.deepEqual(exits, [['none', true]])
+  hidden.value = false
+  lockFailed.value = true
+  await nextTick()
+  assert.match(contentOf(dialog), /锁定失败/)
+  assert.match(contentOf(dialog), /同名甲/)
+  assert.doesNotMatch(contentOf(dialog), /secret/)
+  assert.ok(pressKey('Escape', dialog).defaultPrevented)
+  await setImmediate()
+  assert.equal(open.value, false)
+  assert.equal(dom.doc.activeElement, origin)
+
+  dom.doc.fullscreenEnabled = true
+  open.value = true
+  await setImmediate()
+  assert.equal(dom.doc.fullscreenElement, state.root.value)
+  dom.setFullscreen(null)
+  await setImmediate()
+  assert.equal(open.value, false)
+  assert.equal(dom.doc.activeElement, origin)
+})
+
+test('third phase dictionaries match and localize Excel addresses and dynamic group notices', t => {
+  t.after(() => setLocale('zh-Hans'))
+  const messages = JSON.parse(readFileSync(new URL('../src/locales/messages.json', import.meta.url), 'utf8'))
+  const keys = Object.keys(messages.en).sort()
+  for (const { id } of languages) {
+    setLocale(id)
+    if (id !== 'zh-Hans') assert.deepEqual(Object.keys(messages[id]).sort(), keys)
+    assert.equal(localizeMessage('工作表「Math!D7」超过 10000 行或 200 列'), translate('工作表「{0}」超过 10000 行或 200 列', 'Math!D7'))
+    assert.match(translate('工作表「{0}」超过 10000 行或 200 列', 'Math!D7'), /Math!D7/)
+    assert.match(translate('显示前 {0} 项错误，共 {1} 项', 200, 250), /200/)
+    assert.match(translate('还有 {0} 名学生未分组，确定排除这些学生并继续吗？', 4), /4/)
+    assert.ok(translate('另存为课堂分组表').length)
+  }
 })
 
 test('classroom and review controls, placeholders, and backend errors are localized across five languages', t => {

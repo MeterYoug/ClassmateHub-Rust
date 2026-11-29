@@ -1,6 +1,6 @@
 <script setup>
 import { elementLocale, languages, locale, localizeMessage, setLocale, t } from './i18n.js'
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ElButton, ElConfigProvider, ElIcon, ElOption, ElSelect, ElTag } from 'element-plus'
@@ -13,10 +13,12 @@ import {
   InfoFilled,
   Lock,
   UploadFilled,
+  User,
 } from '@element-plus/icons-vue'
 import Management from './Management.vue'
 import Scores from './Scores.vue'
 import Seating from './Seating.vue'
+import ClassroomGroups from './ClassroomGroups.vue'
 import DataTools from './DataTools.vue'
 import LockScreen from './LockScreen.vue'
 import SecurityLock from './SecurityLock.vue'
@@ -30,6 +32,7 @@ const managementSection = ref('classes')
 const openImport = ref(false)
 const dashboard = ref([])
 const classes = ref([])
+const groupDrafts = reactive(new Map())
 const selectedClassId = ref(null)
 const activePage = ref(null)
 const main = ref(null)
@@ -56,6 +59,7 @@ const pages = [
   { id: 'management', label: '基础资料', icon: FolderOpened },
   { id: 'scores', label: '考试与成绩', icon: DataAnalysis },
   { id: 'seating', label: '智能排座', icon: Grid },
+  { id: 'groups', label: '课堂分组', icon: User },
   { id: 'backup', label: '备份与恢复', icon: UploadFilled },
   { id: 'ai', label: 'AI 设置', icon: Cpu },
   { id: 'security', label: '应用锁', icon: Lock },
@@ -79,7 +83,7 @@ const steps = [
   { index: '06', title: '方案', description: '智能／AI 排座、拖拽微调与导出', target: 'seating', count: 'plans', unit: '份方案' },
 ]
 
-const showGlobalClassPicker = computed(() => ['home', 'management', 'scores', 'seating'].includes(page.value))
+const showGlobalClassPicker = computed(() => ['home', 'management', 'scores', 'seating', 'groups'].includes(page.value))
 
 const currentTopbar = computed(() => {
   if (page.value === 'management') {
@@ -90,6 +94,7 @@ const currentTopbar = computed(() => {
     home: { title: '工作台', subtitle: '班级排座与成绩管理概览' },
     scores: { title: '考试与成绩', subtitle: '支持原版 Excel 导入导出与等级同步' },
     seating: { title: '智能排座', subtitle: '本地规则引擎与可选 AI 排座，支持拖拽调座与快照历史' },
+    groups: { title: '课堂分组', subtitle: '分组草稿仅在本次会话有效，可导出 Excel 或全屏投屏' },
     backup: { title: '备份与恢复', subtitle: 'SQLite 一致性整库备份与中断回退保护' },
     ai: { title: 'AI 设置', subtitle: '可选联网排座配置，按次确认脱敏字段' },
     security: { title: '应用锁', subtitle: '' },
@@ -186,6 +191,11 @@ async function refreshGlobalData(preferClassId = null) {
     dashboard.value = []
     classes.value = []
   }
+}
+
+function handleRecoveryChanged() {
+  groupDrafts.clear()
+  return refreshGlobalData()
 }
 
 async function confirmLeave(message) {
@@ -468,6 +478,13 @@ onBeforeUnmount(() => {
             :class-id="selectedClassId"
             :classes="classes"
           />
+          <ClassroomGroups
+            v-else-if="page === 'groups'"
+            ref="activePage"
+            :class-id="selectedClassId"
+            :class-name="classes.find(item => item.id === selectedClassId)?.name"
+            :drafts="groupDrafts"
+          />
           <SecurityLock
             v-else-if="page === 'security'"
             ref="activePage"
@@ -483,7 +500,7 @@ onBeforeUnmount(() => {
             ref="activePage"
             :mode="page"
             :dashboard="dashboard"
-            @recovery-changed="refreshGlobalData"
+            @recovery-changed="handleRecoveryChanged"
           />
           <section v-else class="content">
             <div class="hero">

@@ -5,6 +5,7 @@ mod scores;
 mod score_analytics;
 mod spreadsheet;
 mod import_session;
+mod groups;
 mod seating;
 mod plans;
 mod plan_export;
@@ -293,6 +294,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         recovery::recovery_status, recovery::export_backup, recovery::inspect_backup, recovery::apply_backup, recovery::discard_backup, recovery::retry_rollback,
         import_session::open_import_workbook, import_session::inspect_import_sheet, import_session::preview_mapped_import,
         import_session::commit_mapped_import, import_session::discard_import_session,
+        groups::list_group_inputs, groups::generate_groups, groups::export_groups,
         ai::ai_settings, ai::save_ai_settings, ai::test_ai_connection, ai::list_ai_profiles, ai::save_ai_profile,
         ai::change_ai_profile, ai::test_ai_profile, ai::fetch_ai_models, ai::prepare_ai, ai::run_ai, ai::cancel_ai, ai::fallback_ai,
         about::about_info, about::check_app_update, about::download_update_asset,

@@ -44,6 +44,8 @@ mod tests {
             "成绩导入模板.xlsx",
             "{0}资料.xlsx",
             "选择 Excel 文件",
+            "另存为课堂分组表",
+            "课堂分组.xlsx",
         ] {
             assert_eq!(dialog_text(None, source), source);
             for locale in ["en", "zh-Hant", "ja", "ko"] {

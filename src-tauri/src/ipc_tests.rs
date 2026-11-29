@@ -273,15 +273,19 @@ fn export_commit_rechecks_the_lock_before_creating_or_replacing_a_file() {
     let workbook = spreadsheet::records_workbook("classes", &[json!({"name":"测试班"})]).unwrap();
     std::fs::write(&existing_file, original).unwrap();
 
-    // Simulate a lock after the save dialog's check and before the final rename.
+    // Simulate a lock after the save dialog's check and before temporary file creation or rename.
+    let empty_dir = tempfile::tempdir().unwrap();
+    let untouched_empty = empty_dir.path().join("locked.xlsx");
+    let missing_parent = directory.path().join("missing-parent-must-not-be-touched").join("locked.xlsx");
     app_lock::ensure_unlocked(app.handle()).unwrap();
     call(&window, "lock_app", json!({})).unwrap();
     for bytes in [&workbook, &score_template] {
-        for path in [&new_file, &existing_file] {
+        for path in [&new_file, &existing_file, &untouched_empty, &missing_parent] {
             assert_eq!(plan_export::persist_locked_bytes(app.handle(), path, bytes).unwrap_err(), app_lock::LOCKED);
         }
     }
     assert!(!new_file.exists());
+    assert_eq!(std::fs::read_dir(empty_dir.path()).unwrap().count(), 0);
     assert_eq!(std::fs::read(&existing_file).unwrap(), original);
 
     call(&window, "unlock_app", json!({"password":"fixture-password"})).unwrap();
@@ -611,7 +615,7 @@ fn ipc_rule_and_relation_lifecycle_rejects_conflicts_and_cross_class_links() {
 fn third_phase_commands_fail_closed_and_import_tokens_do_not_survive_locking() {
     const COMMANDS: &[&str] = &[
         "open_import_workbook", "inspect_import_sheet", "preview_mapped_import",
-        "commit_mapped_import", "discard_import_session",
+        "commit_mapped_import", "discard_import_session", "list_group_inputs", "generate_groups", "export_groups",
     ];
     let missing = with_commands(mock_builder()).build(mock_context(noop_assets())).unwrap();
     let window = WebviewWindowBuilder::new(&missing, "main", Default::default()).build().unwrap();
@@ -653,6 +657,46 @@ fn third_phase_commands_fail_closed_and_import_tokens_do_not_survive_locking() {
     let commit_args = json!({"sessionToken":session,"previewToken":preview["preview_token"]});
     call(&window, "commit_mapped_import", commit_args.clone()).unwrap();
     assert_eq!(call(&window, "commit_mapped_import", commit_args).unwrap_err(), "预检已失效，请重新预检");
-    let students = call(&window, "list_records", json!({"resource":"students","classId":1})).unwrap();
-    assert_eq!(students[0]["student_no"], "0012");
+    let students = call(&window, "list_group_inputs", json!({"classId":1})).unwrap();
+    assert_eq!(students["students"][0]["student_no"], "0012");
+    let result = call(&window, "generate_groups", json!({"request":{
+        "class_id":1,"mode":"random","sizing":{"kind":"by_count","group_count":1},"seed":"18446744073709551615"
+    }})).unwrap();
+    assert_eq!(result["seed"], "18446744073709551615");
+    assert_eq!(result["groups"][0]["member_ids"], json!([students["students"][0]["id"]]));
+}
+
+#[test]
+fn group_inputs_read_only_active_classroom_relationships_and_export_uses_locked_writer() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    database::initialize(&mut db).unwrap();
+    db.execute_batch("INSERT INTO seat_class(id,name,school_stage,grade,term) VALUES (1,'一班','','',''),(2,'二班','','','');
+        INSERT INTO seat_student(id,class_id,student_no,name,active) VALUES (1,1,'A','甲',1),(2,1,'B','乙',1),(3,1,'C','丙',0),(4,2,'D','丁',1),(5,1,'E','戊',1);
+        INSERT INTO seat_student_relation(class_id,student_id,other_student_id,kind,active) VALUES
+        (1,1,2,'NOT_DESKMATE',1),(1,1,2,'NOT_ADJACENT',1),(1,1,3,'NOT_DESKMATE',1),
+        (1,2,5,'PREFER_DESKMATE',1),(1,1,5,'NOT_DESKMATE',0);").unwrap();
+    let app = with_commands(mock_builder().manage(Database(Mutex::new(db), Default::default()))
+        .manage(app_lock::AppLock::load(directory.path().into())))
+        .build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let result = call(&window, "list_group_inputs", json!({"classId":1})).unwrap();
+    let ids: Vec<_> = result["students"].as_array().unwrap().iter().map(|row| row["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids, [1, 2, 5]);
+    assert_eq!(result["avoid_pair_count"], 1);
+    assert_eq!(result["prefer_pair_count"], 1);
+    assert_eq!(result["relations"][0], json!({"first":1,"second":2,"kind":"avoid_pair"}));
+    let export: Vec<groups::ExportGroup> = serde_json::from_value(json!([
+        {"name":"测试组","members":[{"display_name":"测试同学","is_leader":true}]}
+    ])).unwrap();
+    let workbook = groups::workbook(&export, None).unwrap();
+    call(&window, "setup_app_lock", json!({"password":"fixture-password"})).unwrap();
+    let file = directory.path().join("groups.xlsx");
+    std::fs::write(&file, b"original").unwrap();
+    call(&window, "lock_app", json!({})).unwrap();
+    assert_eq!(plan_export::persist_locked_bytes(app.handle(), &file, &workbook).unwrap_err(), app_lock::LOCKED);
+    assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    call(&window, "unlock_app", json!({"password":"fixture-password"})).unwrap();
+    plan_export::persist_locked_bytes(app.handle(), &file, &workbook).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), workbook);
 }

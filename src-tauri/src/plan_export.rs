@@ -226,10 +226,10 @@ pub(crate) fn persist_locked_bytes<R: Runtime>(
 ) -> Result<(), String> {
     let parent = path.parent().ok_or("保存路径无效")?;
     let write_error = |e: std::io::Error| format!("保存导出文件失败：{e}");
-    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(write_error)?;
-    temporary.write_all(bytes).map_err(write_error)?;
-    temporary.as_file().sync_all().map_err(write_error)?;
     crate::app_lock::with_unlocked(app, || {
+        let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(write_error)?;
+        temporary.write_all(bytes).map_err(write_error)?;
+        temporary.as_file().sync_all().map_err(write_error)?;
         temporary.persist(path).map(|_| ()).map_err(|e| write_error(e.error))
     })
 }
