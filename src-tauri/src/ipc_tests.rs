@@ -190,6 +190,50 @@ fn rotation_ipc_round_trips_context_statistics_locks_and_guarded_activation() {
 }
 
 #[test]
+fn score_review_ipc_requires_app_lock_state_and_round_trips_after_unlock() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    database::initialize(&mut db).unwrap();
+    db.execute_batch("INSERT INTO seat_class(id,name,school_stage,grade,term) VALUES(1,'测试班','','','');
+        INSERT INTO seat_student(id,class_id,student_no,name) VALUES(1,1,'001','测试甲');
+        INSERT INTO seat_exam(id,class_id,name) VALUES(1,1,'第一次'),(2,1,'第二次');
+        INSERT INTO seat_exam_subject(id,exam_id,name,full_score) VALUES(11,1,'数学',10000),(21,2,'数学',15000);
+        INSERT INTO seat_student_score(exam_id,student_id,class_id,total_score,total_rank,total_grade)
+          VALUES(1,1,1,0,1,'E'),(2,1,1,15000,1,'A');
+        INSERT INTO seat_student_score_detail(exam_id,student_id,exam_subject_id,status,score,subject_rank,subject_grade)
+          VALUES(1,1,11,'scored',0,1,'E'),(2,1,21,'scored',15000,1,'A')").unwrap();
+    let requests = [
+        ("score_distribution", json!({"examId":1,"subjectId":11})),
+        ("compare_exams", json!({"classId":1,"baseExamId":1,"targetExamId":2,"subjectName":"数学"})),
+        ("student_score_trend", json!({"classId":1,"studentId":1,"subjectName":null})),
+        ("list_review_students", json!({"classId":1})),
+    ];
+    let missing = with_commands(mock_builder()).build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&missing, "main", Default::default()).build().unwrap();
+    for (command, args) in &requests {
+        assert_eq!(call(&window, command, args.clone()).unwrap_err(), "应用锁暂不可用");
+    }
+    let app = with_commands(mock_builder().manage(Database(Mutex::new(db), Default::default()))
+        .manage(app_lock::AppLock::load(directory.path().into())))
+        .build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    call(&window, "setup_app_lock", json!({"password":"fixture-password"})).unwrap();
+    call(&window, "lock_app", json!({})).unwrap();
+    for (command, args) in &requests {
+        assert_eq!(call(&window, command, args.clone()).unwrap_err(), app_lock::LOCKED);
+    }
+    call(&window, "unlock_app", json!({"password":"fixture-password"})).unwrap();
+    let [distribution, comparison, trend, students] = requests.map(|(command, args)| call(&window, command, args).unwrap());
+    assert_eq!(distribution["zero_score_count"], 1);
+    assert_eq!(distribution["rows"][0]["status"], "scored");
+    assert_eq!(comparison["comparable_scale"], "rate_only");
+    assert_eq!(comparison["rows"][0]["rate_delta_bp"], 10000);
+    assert_eq!(trend["points"][0]["score_rate_bp"], 0);
+    assert_eq!(trend["points"][1]["exam_name"], "第二次");
+    assert_eq!(students[0]["name"], "测试甲");
+}
+
+#[test]
 fn export_commit_rechecks_the_lock_before_creating_or_replacing_a_file() {
     let directory = tempfile::tempdir().unwrap();
     let mut connection = Connection::open_in_memory().unwrap();

@@ -2,6 +2,7 @@
 
 mod database;
 mod scores;
+mod score_analytics;
 mod spreadsheet;
 mod seating;
 mod plans;
@@ -134,6 +135,30 @@ fn list_scores(database: State<'_, Database>, exam_id: i64) -> Result<Vec<scores
 }
 
 #[tauri::command]
+fn score_distribution(database: State<'_, Database>, exam_id: i64, subject_id: Option<i64>) -> Result<score_analytics::Distribution, String> {
+    let connection = database.connection()?;
+    score_analytics::score_distribution(&connection, exam_id, subject_id)
+}
+
+#[tauri::command]
+fn compare_exams(database: State<'_, Database>, class_id: i64, base_exam_id: i64, target_exam_id: i64, subject_name: Option<String>) -> Result<score_analytics::Comparison, String> {
+    let connection = database.connection()?;
+    score_analytics::compare_exams(&connection, class_id, base_exam_id, target_exam_id, subject_name)
+}
+
+#[tauri::command]
+fn student_score_trend(database: State<'_, Database>, class_id: i64, student_id: i64, subject_name: Option<String>) -> Result<score_analytics::StudentTrend, String> {
+    let connection = database.connection()?;
+    score_analytics::student_score_trend(&connection, class_id, student_id, subject_name)
+}
+
+#[tauri::command]
+fn list_review_students(database: State<'_, Database>, class_id: i64) -> Result<Vec<score_analytics::ReviewStudent>, String> {
+    let connection = database.connection()?;
+    score_analytics::list_review_students(&connection, class_id)
+}
+
+#[tauri::command]
 fn sync_score_levels(database: State<'_, Database>, exam_id: i64) -> Result<usize, String> {
     let mut connection = database.connection()?;
     scores::sync_levels(&mut connection, exam_id)
@@ -254,7 +279,7 @@ fn save_subject_template(database: State<'_, Database>, subject: scores::Subject
 }
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
+    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, score_distribution, compare_exams, student_score_trend, list_review_students, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
         plan_commands::inspect_plan_inputs, plan_commands::new_manual_plan, plan_commands::generate_plan, plan_commands::regenerate_plan, plan_commands::generate_rotation_plan, plan_commands::regenerate_rotation_plan, plan_commands::evaluate_rotation, plan_commands::adjust_plan, plan_commands::list_plans, plan_commands::open_plan, plan_commands::save_plan, plan_commands::save_active_plan, plan_commands::activate_plan, plan_commands::copy_plan, plan_commands::plan_export_sheet, plan_commands::export_plan_workbook, plan_commands::export_plan_image,
         recovery::recovery_status, recovery::export_backup, recovery::inspect_backup, recovery::apply_backup, recovery::discard_backup, recovery::retry_rollback,
         ai::ai_settings, ai::save_ai_settings, ai::test_ai_connection, ai::list_ai_profiles, ai::save_ai_profile,

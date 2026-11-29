@@ -40,6 +40,7 @@ const { default: App } = await import('../src/App.vue')
 const { default: LockScreen } = await import('../src/LockScreen.vue')
 const { default: SecurityLock } = await import('../src/SecurityLock.vue')
 const { default: ClassroomView } = await import('../src/ClassroomMode.vue?render')
+const { default: ReviewView } = await import('../src/ScoreReview.vue?render')
 const { default: AppView } = await import('../src/App.vue?render')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
 globalThis.window = Object.assign(new EventTarget(), { atob, btoa, crypto })
@@ -1394,4 +1395,265 @@ test('pending App lock hides the rendered shell before exiting classroom fullscr
   assert.deepEqual(fullscreenExits[1], [dialog, 'none', true, 'none'])
   lateLock.resolve(locked)
   await locking
+})
+
+function reviewExam(id, classId = 1, date = '2026-9-5') {
+  return {
+    id, class_id: classId, name: `测试考试 ${id}`, exam_date: date,
+    subjects: [{ id: id * 10, name: '数学', full_score: 10000 }],
+  }
+}
+
+const reviewStudent = { student_id: 1, student_no: '001', name: '历史学生', active: false }
+
+function distributionFixture(average = 8800) {
+  return {
+    status: 'scored', full_score: 10000, roster_count: 1, inactive_in_roster_count: 1,
+    scored_count: 1, absent_count: 0, unentered_count: 0, incomplete_total_count: 0,
+    zero_score_count: 0, partial_total_count: 0, average, median: average, maximum: average, minimum: average,
+    reach_60_count: 1, reach_60_bp: 10000, reach_90_count: 0, reach_90_bp: 0,
+    bands: [{ minimum_percent: 80, minimum_score: 8000, maximum_score: 8999, count: 1, ratio_bp: 10000 }],
+    grade_counts: { A: 1 },
+  }
+}
+
+test('review renders the three views, ranks by scored samples, and draws independent trend gaps', async t => {
+  const dom = createTestDom(t)
+  const calls = []
+  const examList = ref([reviewExam(3, 1, '2026-10-01'), reviewExam(2)])
+  const comparison = {
+    comparable_scale: 'limited', full_score_changed: true, scoring_subjects_changed: true, grading_mode_changed: true,
+    base_full_score: 10000, target_full_score: 15000, base_average: 6000, target_average: 9000,
+    base_scored_count: 40, target_scored_count: 18, both_scored_count: 1,
+    cohort_base_average: 6000, cohort_target_average: 10000, cohort_average_delta: 4000,
+    rows: [{ ...reviewStudent, base_status: 'scored', target_status: 'scored',
+      base_score: 6000, base_rate_bp: 6000, base_rank: 3, base_grade: 'D',
+      target_score: 10000, target_rate_bp: 6667, target_rank: 2, target_grade: 'C', rank_delta: 1 }],
+  }
+  const points = [
+    { status: 'scored', score: 0, score_rate_bp: 0, class_average_rate_bp: 7000 },
+    { status: 'absent', score: null, score_rate_bp: null, class_average_rate_bp: 8000 },
+    { status: 'unentered', score: null, score_rate_bp: null, class_average_rate_bp: null },
+    { status: 'scored', score: 8500, score_rate_bp: 8500, class_average_rate_bp: 8000 },
+  ].map((point, index) => ({ ...point, exam_id: index + 1, exam_name: `考试 ${index + 1}`, exam_date: '', full_score: 10000 }))
+  mockIPC((command, args) => {
+    calls.push([command, args])
+    if (command === 'score_distribution') return distributionFixture()
+    if (command === 'compare_exams') return comparison
+    if (command === 'list_review_students') return [reviewStudent]
+    if (command === 'student_score_trend') return { points }
+    throw new Error(command)
+  })
+  t.after(clearMocks)
+  let review
+  const component = withTemplateState(ReviewView, value => { review = value })
+  dom.mount({ setup: () => () => h(component, { active: true, classId: 1, exams: examList.value, currentExamId: 3 }) })
+  await setImmediate()
+  assert.deepEqual(calls.at(-1), ['score_distribution', { examId: 3, subjectId: null }])
+  assert.match(contentOf(dom.root), /最高分／最低分88 \/ 88.*达 60%1 · 100%/)
+  review.distributionSubjectId.value = 30
+  await setImmediate()
+  assert.deepEqual(calls.at(-1), ['score_distribution', { examId: 3, subjectId: 30 }])
+
+  review.view.value = 'comparison'
+  await setImmediate()
+  assert.deepEqual(calls.at(-1), ['compare_exams', { classId: 1, baseExamId: 2, targetExamId: 3, subjectName: null }])
+  const compareText = contentOf(dom.root)
+  assert.match(compareText, /计分科目不同.*3 \/ 40.*2 \/ 18/)
+  assert.doesNotMatch(compareText, /按分差统计进退步/)
+  review.comparisonSubjectName.value = '数学'
+  await setImmediate()
+  assert.equal(calls.at(-1)[1].subjectName, '数学')
+  review.search.value = '无此学生'
+  await nextTick()
+  assert.match(contentOf(dom.root), /当前筛选条件下暂无学生记录/)
+
+  review.view.value = 'trend'
+  await setImmediate()
+  assert.deepEqual(calls.slice(-2), [
+    ['list_review_students', { classId: 1 }],
+    ['student_score_trend', { classId: 1, studentId: 1, subjectName: null }],
+  ])
+  const svg = findNodes(dom.root, node => node.tag === 'svg')[0]
+  assert.equal(svg.props['aria-label'], '历次考试学生与班级均分得分率折线图')
+  const student = findNodes(svg, node => node.props.class === 'student-rate')[0]
+  const classAverage = findNodes(svg, node => node.props.class === 'class-rate')[0]
+  assert.deepEqual(student.props.d.match(/[ML]/g), ['M', 'M'])
+  assert.match(student.props.d, /^M \d+ 208/)
+  assert.deepEqual(classAverage.props.d.match(/[ML]/g), ['M', 'L', 'M'])
+  assert.equal(findNodes(svg, node => node.tag === 'circle').length, 5)
+  assert.match(contentOf(dom.root), /历史学生（停用）.*缺考.*未录入/)
+
+  examList.value = [reviewExam(3)]
+  review.view.value = 'comparison'
+  const priorComparisons = calls.filter(([command]) => command === 'compare_exams').length
+  await setImmediate()
+  assert.match(contentOf(dom.root), /请先为本班录入至少两场考试/)
+  assert.equal(calls.filter(([command]) => command === 'compare_exams').length, priorComparisons)
+})
+
+test('review ignores stale responses and errors across class, subject, and tab changes', async t => {
+  const dom = createTestDom(t)
+  const classId = ref(1)
+  const active = ref(true)
+  const exams = [reviewExam(1), reviewExam(2, 2)]
+  const requests = []
+  mockIPC((command, args) => {
+    assert.equal(command, 'score_distribution')
+    const pending = Promise.withResolvers()
+    requests.push({ ...pending, args })
+    return pending.promise
+  })
+  t.after(clearMocks)
+  let review
+  const component = withTemplateState(ReviewView, value => { review = value })
+  dom.mount({ setup: () => () => h(component, { active: active.value, classId: classId.value, exams }) })
+  await setImmediate()
+  assert.equal(requests[0].args.examId, 1)
+  classId.value = 2
+  await setImmediate()
+  assert.equal(requests[1].args.examId, 2)
+  requests[0].reject('过期班级错误')
+  await setImmediate()
+  assert.equal(review.distributionLoading.value, true)
+  assert.equal(review.distributionError.value, '')
+  requests[1].resolve(distributionFixture(5500))
+  await setImmediate()
+  assert.equal(review.distribution.value.average, 5500)
+
+  review.distributionSubjectId.value = 20
+  await setImmediate()
+  assert.equal(review.distribution.value, null)
+  assert.equal(requests[2].args.subjectId, 20)
+  active.value = false
+  await setImmediate()
+  requests[2].resolve(distributionFixture(1200))
+  await setImmediate()
+  assert.equal(review.distribution.value, null)
+  assert.equal(review.distributionLoading.value, false)
+  active.value = true
+  await setImmediate()
+  requests[3].resolve(distributionFixture(7100))
+  await setImmediate()
+  assert.equal(review.distribution.value.average, 7100)
+})
+
+test('scores ignores out-of-order exams and rows when changing class and exam', async t => {
+  const dom = createTestDom(t)
+  const classId = ref(1)
+  const slowExams = Promise.withResolvers()
+  const slowRows = Promise.withResolvers()
+  const oldRows = Promise.withResolvers()
+  const errors = t.mock.method(ElMessage, 'error', () => {})
+  mockIPC((command, args) => {
+    if (command === 'list_exams') {
+      if (args.classId === 1) return slowExams.promise
+      return args.classId === 2 ? [reviewExam(21, 2), reviewExam(22, 2), reviewExam(23, 2)] : [reviewExam(31, 3)]
+    }
+    if (command === 'list_scores') {
+      if (args.examId === 21) return slowRows.promise
+      if (args.examId === 23) return oldRows.promise
+      return [{ student_id: args.examId, details: [] }]
+    }
+    return []
+  })
+  t.after(clearMocks)
+  let scores
+  const editor = { ...Scores, setup(props, context) {
+    scores = Scores.setup(props, context)
+    return () => null
+  } }
+  dom.mount({ setup: () => () => h(editor, { classId: classId.value }) })
+  await setImmediate()
+  classId.value = 2
+  await setImmediate()
+  await scores.changeExam(22)
+  slowExams.resolve([reviewExam(1)])
+  slowRows.resolve([{ student_id: 21, details: [] }])
+  await setImmediate()
+  assert.deepEqual(scores.exams.value.map(exam => exam.id), [21, 22, 23])
+  assert.equal(scores.rows.value[0].student_id, 22)
+  const changing = scores.changeExam(23)
+  await setImmediate()
+  assert.deepEqual(scores.rows.value, [])
+  assert.equal(scores.scoreSnapshot.value, null)
+  classId.value = 3
+  await setImmediate()
+  oldRows.reject('过期考试错误')
+  await changing
+  assert.equal(scores.examId.value, 31)
+  assert.equal(scores.rows.value[0].student_id, 31)
+  assert.equal(errors.mock.callCount(), 0)
+})
+
+test('saving and importing scores refreshes review when returning to the tab', async t => {
+  const dom = createTestDom(t)
+  const exam = reviewExam(1)
+  const row = { ...reviewStudent, active: true, details: [], remark: '' }
+  const reviewScores = []
+  let recordedScore = 0
+  mockIPC((command, args) => {
+    if (command === 'list_exams') return [exam]
+    if (command === 'list_scores') return [row]
+    if (command === 'save_scores') {
+      recordedScore = Number(args.input[0].value) * 100
+      return null
+    }
+    if (command === 'score_distribution') {
+      reviewScores.push(recordedScore)
+      return distributionFixture(recordedScore)
+    }
+    return []
+  })
+  t.after(clearMocks)
+  t.mock.method(ElMessage, 'success', () => {})
+  let scores
+  const editor = { ...Scores, setup(props, context) {
+    scores = Scores.setup(props, context)
+    return () => h(ReviewView, {
+      classId: props.classId, exams: scores.exams.value, currentExamId: scores.examId.value,
+      active: scores.activeTab.value === 'review', revision: scores.reviewRevision.value,
+    })
+  } }
+  dom.mount(editor, { classId: 1 })
+  await setImmediate()
+  scores.activeTab.value = 'review'
+  await setImmediate()
+  assert.deepEqual(reviewScores, [0])
+  scores.activeTab.value = 'scores'
+  await scores.editScore(row)
+  scores.updateScoreInput(10, '80')
+  await scores.saveScore()
+  scores.activeTab.value = 'review'
+  await setImmediate()
+  assert.deepEqual(reviewScores, [0, 8000])
+  scores.activeTab.value = 'io'
+  recordedScore = 9000
+  scores.preview.value = { errors: [], changes: [{ student_id: 1, value: '90' }], remarks: [], snapshot: 'fixture' }
+  await scores.importPreview()
+  assert.equal(scores.reviewRevision.value, 2)
+  scores.activeTab.value = 'review'
+  await setImmediate()
+  assert.deepEqual(reviewScores, [0, 8000, 9000])
+  const source = readFileSync(new URL('../src/Scores.vue', import.meta.url), 'utf8')
+  assert.match(source, /<ScoreReview\s+:active="activeTab === 'review'"[\s\S]*?:revision="reviewRevision"/)
+})
+
+test('classroom and review controls, placeholders, and backend errors are localized across five languages', t => {
+  t.after(() => setLocale('zh-Hans'))
+  const words = [
+    ['课堂模式', 'Classroom mode', '課堂模式', '授業モード', '교실 모드'],
+    ['成绩复盘', 'Score review', '成績回顧', '成績分析', '성적 분석'],
+    ['第 {0} 排 第 {1} 座', 'Row 2, seat 3', '第 2 排第 3 座', '2 列目・座席 3', '2열 3번 좌석'],
+    ['两场考试均须开设所选科目', 'Both exams must offer the selected subject.', '兩場考試均須開設所選科目。', '選択した科目は両方の試験に設定されている必要があります。', '두 시험 모두 선택한 과목을 포함해야 합니다.'],
+  ]
+  for (const [index, language] of languages.entries()) {
+    setLocale(language.id)
+    assert.equal(translate(words[0][0]), words[0][index])
+    assert.equal(translate(words[1][0]), words[1][index])
+    assert.equal(translate(words[2][0], 2, 3), index === 0 ? '第 2 排 第 3 座' : words[2][index])
+    assert.equal(localizeMessage(words[3][0]), words[3][index])
+    assert.match(translate('两场考试满分不同（{0} → {1}）', 100, 150), /100 → 150/)
+    assert.doesNotMatch(translate('进步 {0} · 退步 {1} · 持平 {2}', 1, 2, 3), /\{\d+\}/)
+  }
 })

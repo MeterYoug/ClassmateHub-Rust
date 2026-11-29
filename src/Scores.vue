@@ -23,6 +23,7 @@ import { Check, Download, Edit, Plus, Search, Upload } from '@element-plus/icons
 import { classGrades, classSubjects, subjectLabel, subjectsForClass } from './classOptions.js'
 import { workbookBytes } from './workbook.js'
 import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
+import ScoreReview from './ScoreReview.vue'
 
 const props = defineProps({
   classId: { type: Number, default: null },
@@ -33,6 +34,9 @@ const activeTab = ref('scores')
 const exams = ref([])
 const examId = ref(null)
 const rows = ref([])
+const reviewRevision = ref(0)
+let examLoadSeq = 0
+let rowLoadSeq = 0
 const templates = ref([])
 const editor = ref(null)
 const originalExam = ref(null)
@@ -122,6 +126,7 @@ function validateTemplate() {
 }
 
 const activeExam = computed(() => exams.value.find(exam => exam.id === examId.value) ?? null)
+const scoresReady = computed(() => Boolean(activeExam.value && scoreSnapshot.value !== null))
 
 const filteredRows = computed(() => {
   const query = scoreSearch.value.trim().toLowerCase()
@@ -233,27 +238,56 @@ async function run(action) {
 }
 
 async function refreshExams() {
-  exams.value = props.classId ? await invoke('list_exams', { classId: Number(props.classId) }) : []
+  const sequence = ++examLoadSeq
+  const classId = props.classId
+  const current = () => sequence === examLoadSeq && classId === props.classId
+  let result
+  try {
+    result = classId ? await invoke('list_exams', { classId }) : []
+  } catch (error) {
+    if (current()) throw error
+    return
+  }
+  if (!current()) return
+  exams.value = result
   if (!exams.value.some(exam => exam.id === examId.value)) {
     examId.value = exams.value.find(exam => exam.is_current)?.id ?? exams.value[0]?.id ?? null
+    rows.value = []
+    scoreSnapshot.value = null
   }
   await refreshRows()
 }
 
 async function refreshRows() {
-  rows.value = examId.value ? await invoke('list_scores', { examId: Number(examId.value) }) : []
+  const sequence = ++rowLoadSeq
+  const classId = props.classId
+  const id = examId.value
+  const current = () => sequence === rowLoadSeq && classId === props.classId && id === examId.value
+  scoreSnapshot.value = null
+  let result
+  try {
+    result = id ? await invoke('list_scores', { examId: id }) : []
+  } catch (error) {
+    if (current()) throw error
+    return
+  }
+  if (!current()) return
+  rows.value = result
   scoreSnapshot.value = activeExam.value ? JSON.stringify([activeExam.value, rows.value]) : null
 }
 
 async function changeExam(nextId) {
   if (nextId === examId.value) return
-  if (!(await canLeave())) return
+  const classId = props.classId
+  if (!(await canLeave()) || classId !== props.classId) return
   examId.value = nextId ? Number(nextId) : null
+  rows.value = []
+  scoreSnapshot.value = null
   editor.value = null
   templateEditor.value = null
   preview.value = null
   scoreDraft.value = null
-  await run(refreshRows)
+  await refreshRows().catch(notifyError)
 }
 
 async function newExam() {
@@ -334,8 +368,14 @@ async function saveExam() {
     exam.thresholds = exam.thresholds.map(Number)
     exam.subjects = exam.subjects.map(subject => ({ ...subject, full_score: cents(subject.display_full) }))
     const id = await invoke('save_exam', { exam, expected: originalExam.value })
+    reviewRevision.value += 1
+    if (exam.class_id !== props.classId) return
     editor.value = null
-    examId.value = Number(id)
+    if (examId.value !== Number(id)) {
+      examId.value = Number(id)
+      rows.value = []
+      scoreSnapshot.value = null
+    }
     await refreshExams()
     notifySuccess('考试配置已保存')
   })
@@ -407,6 +447,7 @@ async function saveScore(advanceNext = false) {
       remarks,
       expected: scoreSnapshot.value,
     })
+    reviewRevision.value += 1
     await refreshRows()
     if (advanceNext && nextId) {
       const nextRow = rows.value.find(row => row.student_id === nextId)
@@ -436,6 +477,7 @@ async function removeScore(row) {
       studentId: row.student_id,
       expected: scoreSnapshot.value,
     })
+    reviewRevision.value += 1
     editor.value = null
     templateEditor.value = null
     preview.value = null
@@ -506,6 +548,7 @@ async function setCurrent() {
   await run(async () => {
     const exam = activeExam.value
     await invoke('save_exam', { exam: { ...exam, is_current: true }, expected: exam })
+    reviewRevision.value += 1
     await refreshExams()
     notifySuccess('已设为本班当前考试')
   })
@@ -518,8 +561,8 @@ function triggerFilePick() {
 async function readFile(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
-  if (!file) return
-  if (!(await canLeave())) return
+  if (!file || !scoresReady.value) return
+  if (!(await canLeave()) || !scoresReady.value) return
   await run(async () => {
     preview.value = null
     preview.value = await invoke('preview_scores', { examId: Number(examId.value), bytes: await workbookBytes(file) })
@@ -550,6 +593,7 @@ async function importPreview() {
       expected: preview.value.snapshot,
     })
     preview.value = null
+    reviewRevision.value += 1
     await refreshRows()
     activeTab.value = 'scores'
     notifySuccess('成绩导入成功，排名与等级已更新')
@@ -559,21 +603,25 @@ async function importPreview() {
 watch(
   () => props.classId,
   () => {
+    rowLoadSeq += 1
+    exams.value = []
+    rows.value = []
+    scoreSnapshot.value = null
     examId.value = null
     editor.value = null
     templateEditor.value = null
     preview.value = null
     scoreDraft.value = null
-    void run(refreshExams)
+    void refreshExams().catch(notifyError)
   },
 )
 
-onMounted(() =>
-  run(async () => {
+onMounted(() => {
+  void refreshExams().catch(notifyError)
+  void run(async () => {
     templates.value = await invoke('list_subject_templates')
-    await refreshExams()
-  }),
-)
+  })
+})
 </script>
 
 <template>
@@ -710,6 +758,16 @@ onMounted(() =>
             <ElEmpty v-else :description="t('当前班级还没有考试，点击上方「新建考试」开始录入成绩')" />
           </ElTabPane>
 
+          <ElTabPane :label="t('成绩复盘')" name="review">
+            <ScoreReview
+              :active="activeTab === 'review'"
+              :class-id="classId"
+              :exams="exams"
+              :current-exam-id="examId"
+              :revision="reviewRevision"
+            />
+          </ElTabPane>
+
           <ElTabPane :label="t('导入与导出')" name="io">
             <template v-if="activeExam">
               <div class="io-grid">
@@ -723,7 +781,7 @@ onMounted(() =>
                       {{ t('按学号更新已有成绩') }}
                     </ElCheckbox>
                     <input ref="fileInput" type="file" accept=".xlsx" class="hidden-file-input" @change="readFile" />
-                    <ElButton type="primary" :icon="Upload" :loading="saving" @click="triggerFilePick">
+                    <ElButton type="primary" :icon="Upload" :loading="saving" :disabled="!scoresReady" @click="triggerFilePick">
                       {{ t('选择 Excel 成绩文件并预检') }}
                     </ElButton>
                   </div>
