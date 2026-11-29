@@ -18,9 +18,10 @@ import {
 } from 'element-plus'
 import { CopyDocument, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import LayoutEditor from './LayoutEditor.vue'
+import ExcelImportAssistant from './ExcelImportAssistant.vue'
 import { classGrades, classSubjects, nextSchoolTerm, splitSubjects, subjectLabel, termLabel, terms } from './classOptions.js'
-import { downloadWorkbook, workbookBytes } from './workbook.js'
-import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
+import { downloadWorkbook } from './workbook.js'
+import { confirmAction, notifyError, notifySuccess, notifyWarning } from './ui.js'
 
 const props = defineProps({
   section: { type: String, required: true },
@@ -37,10 +38,8 @@ const search = ref('')
 const filters = ref({})
 const selection = ref([])
 const tableRef = ref(null)
-const studentFileInput = ref(null)
-const studentPreview = ref(null)
+const importAssistant = ref(null)
 const studentImport = ref(false)
-const updateStudents = ref(false)
 const students = ref([])
 const classrooms = ref([])
 const form = ref(null)
@@ -84,7 +83,7 @@ defineExpose({
   hasUnsavedChanges: () =>
     isBusy() ||
     hasUnsavedDraft() ||
-    !!studentPreview.value ||
+    !!importAssistant.value?.hasUnsavedChanges() ||
     !!positionForm.value ||
     inlineLayout.value?.hasUnsavedChanges(),
 })
@@ -310,7 +309,7 @@ function draftSnapshot() {
 }
 
 function isBusy() {
-  return saving.value || !!inlineLayout.value?.isBusy()
+  return saving.value || !!inlineLayout.value?.isBusy() || !!importAssistant.value?.isBusy()
 }
 
 function hasUnsavedDraft() {
@@ -319,7 +318,7 @@ function hasUnsavedDraft() {
 }
 
 async function canLeaveDraft() {
-  if (!hasUnsavedDraft() && !studentPreview.value && !inlineLayout.value?.hasUnsavedChanges()) return true
+  if (!hasUnsavedDraft() && !importAssistant.value?.hasUnsavedChanges() && !inlineLayout.value?.hasUnsavedChanges()) return true
   return confirmAction('当前表单有未保存的修改，确定放弃吗？', {
     title: '放弃未保存修改',
     confirmText: '放弃',
@@ -393,7 +392,6 @@ async function edit(item = null) {
   if (!(await canLeaveDraft())) return
   copying.value = false
   studentImport.value = false
-  studentPreview.value = null
   formErrors.value = {}
   editorRevision.value += 1
   form.value = item ? { ...item } : Object.fromEntries(current.value.fields.map(field => [field.key, field.initial]))
@@ -645,44 +643,19 @@ async function workbookAction(action) {
 async function openStudentImport() {
   if (!(await canLeaveDraft())) return
   form.value = null
-  studentPreview.value = null
   studentImport.value = true
-  updateStudents.value = false
 }
 
-function readStudentFile(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
-  if (!file) return
-  studentPreview.value = null
-  return workbookAction(async () => {
-    studentPreview.value = await invoke('preview_students', {
-      classId: props.classId,
-      bytes: await workbookBytes(file),
-      updateExisting: updateStudents.value,
-    })
-    if (studentPreview.value.errors.length) {
-      notifyWarning(`预检发现 ${studentPreview.value.errors.length} 项错误`)
-    } else {
-      notifyInfo(`预检通过，待导入 ${studentPreview.value.students.length} 名学生`)
-    }
-  })
+async function finishStudentImport() {
+  studentImport.value = false
+  if (await load()) notifySuccess('学生导入成功')
 }
 
-function importStudents() {
-  const preview = studentPreview.value
-  if (!preview || preview.errors.length || !preview.students.length) return
-  return workbookAction(async () => {
-    await invoke('import_students', {
-      classId: props.classId,
-      students: preview.students,
-      expected: preview.snapshot,
-      updateExisting: updateStudents.value,
-    })
-    studentPreview.value = null
-    studentImport.value = false
-    if (await load()) notifySuccess('学生导入成功')
-  })
+async function closeStudentImport(done) {
+  if (importAssistant.value?.isBusy()) return
+  if (importAssistant.value?.hasUnsavedChanges() && !(await canLeaveDraft())) return
+  studentImport.value = false
+  done?.()
 }
 
 function exportRecords() {
@@ -716,7 +689,6 @@ async function deactivateSelection() {
     selection.value = []
     tableRef.value?.clearSelection()
     form.value = null
-    studentPreview.value = null
     if (section.value === 'classes') emit('classes-changed')
     if (await load()) notifySuccess(`已停用 ${expected.length} 条资料`)
   })
@@ -823,7 +795,6 @@ watch([section, () => props.classId], ([nextSection], [previousSection]) => {
   filters.value = {}
   selection.value = []
   studentImport.value = false
-  studentPreview.value = null
   form.value = null
   copying.value = false
   positionsDrawerClassroom.value = null
@@ -1245,15 +1216,14 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       </template>
     </ElDialog>
 
-    <!-- 导入学生弹窗 -->
-    <ElDialog
+    <ElDrawer
       :model-value="studentImport"
       :title="t('导入学生名单（.xlsx）')"
-      width="min(92vw, 600px)"
-      :before-close="done => { studentImport = false; studentPreview = null; done() }"
+      size="min(94vw, 850px)"
+      :before-close="closeStudentImport"
     >
-      <div class="drawer-form">
-        <p class="form-hint">{{ t('请使用标准 Excel 模板填写学号、姓名及排座特征。勾选「按学号更新」时，留空的可选列会保留原值。') }}</p>
+      <div v-if="studentImport" class="drawer-form">
+        <p class="form-hint">{{ t('学号须为文本。更新已有学生时，空白的可选字段保留原值。') }}</p>
         <div class="action-group">
           <ElButton
             :icon="Download"
@@ -1262,42 +1232,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           >
             {{ t('下载学生模板') }}
           </ElButton>
-          <input ref="studentFileInput" type="file" accept=".xlsx" class="hidden-file-input" @change="readStudentFile" />
-          <ElButton type="primary" plain :icon="Upload" :loading="saving" @click="studentFileInput?.click()">
-            {{ t('选择 Excel 文件并预检') }}
-          </ElButton>
         </div>
-        <ElCheckbox v-model="updateStudents" :disabled="saving" @change="studentPreview = null">
-          {{ t('按学号更新该班已有学生资料') }}
-        </ElCheckbox>
-        <template v-if="studentPreview">
-          <div class="action-group">
-            <ElTag type="success" effect="light">{{ t('待导入') }} {{ studentPreview.students.length }} {{ t('人') }}</ElTag>
-            <ElTag :type="studentPreview.errors.length ? 'danger' : 'success'" effect="dark">
-              {{ t('错误') }} {{ studentPreview.errors.length }} {{ t('项') }}
-            </ElTag>
-          </div>
-          <ElAlert v-if="studentPreview.errors.length" type="error" show-icon :closable="false" :title="t('存在校验错误，请修改表格后重试')">
-            <ul class="error-list">
-              <li v-for="(error, index) in studentPreview.errors" :key="index">{{ localizeMessage(error) }}</li>
-            </ul>
-          </ElAlert>
-        </template>
+        <ExcelImportAssistant
+          ref="importAssistant"
+          mode="students"
+          :class-id="classId"
+          :disabled="saving"
+          @committed="finishStudentImport"
+        />
       </div>
-      <template #footer>
-        <div class="drawer-footer">
-          <ElButton :disabled="saving" @click="studentImport = false; studentPreview = null">{{ t('取消') }}</ElButton>
-          <ElButton
-            type="primary"
-            :loading="saving"
-            :disabled="!studentPreview?.students.length || !!studentPreview.errors.length"
-            @click="importStudents"
-          >
-            {{ t('确认导入') }}
-          </ElButton>
-        </div>
-      </template>
-    </ElDialog>
+    </ElDrawer>
 
     <!-- 教室座位明细抽屉（原「座位管理」收敛至此） -->
     <ElDrawer

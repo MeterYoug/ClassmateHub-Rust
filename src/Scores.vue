@@ -19,11 +19,11 @@ import {
   ElTabs,
   ElTag,
 } from 'element-plus'
-import { Check, Download, Edit, Plus, Search, Upload } from '@element-plus/icons-vue'
+import { Check, Download, Edit, Plus, Search } from '@element-plus/icons-vue'
 import { classGrades, classSubjects, subjectLabel, subjectsForClass } from './classOptions.js'
-import { workbookBytes } from './workbook.js'
 import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
 import ScoreReview from './ScoreReview.vue'
+import ExcelImportAssistant from './ExcelImportAssistant.vue'
 
 const props = defineProps({
   classId: { type: Number, default: null },
@@ -42,15 +42,14 @@ const editor = ref(null)
 const originalExam = ref(null)
 const templateEditor = ref(null)
 const originalTemplate = ref(null)
-const preview = ref(null)
-const updateExisting = ref(false)
+const importAssistant = ref(null)
+const importCommitting = computed(() => !!importAssistant.value?.isBusy())
 const exportByStudentNo = ref(false)
 const scoreSearch = ref('')
 const levelFilter = ref('')
 const saving = ref(false)
 const scoreDraft = ref(null)
 const scoreSnapshot = ref(null)
-const fileInput = ref(null)
 const examErrors = ref({})
 const templateErrors = ref({})
 
@@ -142,7 +141,7 @@ const filteredRows = computed(() => {
 const scoredCount = computed(() => rows.value.filter(row => row.details.length > 0).length)
 const initialForm = ref('')
 const dirty = computed(() => {
-  if (preview.value) return true
+  if (importAssistant.value?.hasUnsavedChanges()) return true
   if (scoreDraft.value) {
     const { input, remarks } = computeScoreDiff()
     return input.length > 0 || remarks.length > 0
@@ -160,7 +159,7 @@ const nextActiveStudentRow = computed(() => {
 })
 
 defineExpose({
-  isBusy: () => saving.value,
+  isBusy: () => saving.value || importCommitting.value,
   hasUnsavedChanges: () => dirty.value || saving.value,
 })
 
@@ -187,6 +186,14 @@ async function closeDrawer(done) {
   } finally {
     closePending = false
   }
+}
+
+async function beforeTabLeave(nextTab, currentTab) {
+  if (importCommitting.value) return false
+  if (currentTab === 'io' && nextTab !== 'io' && importAssistant.value?.hasUnsavedChanges()) {
+    return canLeave()
+  }
+  return true
 }
 
 function money(value) {
@@ -277,7 +284,7 @@ async function refreshRows() {
 }
 
 async function changeExam(nextId) {
-  if (nextId === examId.value) return
+  if (importCommitting.value || nextId === examId.value) return
   const classId = props.classId
   if (!(await canLeave()) || classId !== props.classId) return
   examId.value = nextId ? Number(nextId) : null
@@ -285,7 +292,6 @@ async function changeExam(nextId) {
   scoreSnapshot.value = null
   editor.value = null
   templateEditor.value = null
-  preview.value = null
   scoreDraft.value = null
   await refreshRows().catch(notifyError)
 }
@@ -321,7 +327,6 @@ async function newExam() {
   initialForm.value = JSON.stringify(editor.value)
   examErrors.value = {}
   templateEditor.value = null
-  preview.value = null
   scoreDraft.value = null
 }
 
@@ -332,7 +337,6 @@ async function editExam() {
   originalExam.value = JSON.parse(JSON.stringify(activeExam.value))
   examErrors.value = {}
   scoreDraft.value = null
-  preview.value = null
   templateEditor.value = null
   editor.value.subjects = editor.value.subjects.map(subject => ({ ...subject, display_full: money(subject.full_score) }))
   initialForm.value = JSON.stringify(editor.value)
@@ -400,7 +404,6 @@ async function editScore(row) {
   if (!(await canLeave())) return
   editor.value = null
   templateEditor.value = null
-  preview.value = null
   scoreDraft.value = buildScoreDraft(row)
 }
 
@@ -480,7 +483,6 @@ async function removeScore(row) {
     reviewRevision.value += 1
     editor.value = null
     templateEditor.value = null
-    preview.value = null
     scoreDraft.value = null
     await refreshRows()
     notifySuccess('成绩已删除，排名已更新')
@@ -496,7 +498,6 @@ async function editTemplate(item = null) {
   initialForm.value = JSON.stringify(templateEditor.value)
   templateErrors.value = {}
   editor.value = null
-  preview.value = null
   scoreDraft.value = null
 }
 
@@ -554,50 +555,17 @@ async function setCurrent() {
   })
 }
 
-function triggerFilePick() {
-  fileInput.value?.click()
+function closeEditorsForImport() {
+  editor.value = null
+  templateEditor.value = null
+  scoreDraft.value = null
 }
 
-async function readFile(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
-  if (!file || !scoresReady.value) return
-  if (!(await canLeave()) || !scoresReady.value) return
-  await run(async () => {
-    preview.value = null
-    preview.value = await invoke('preview_scores', { examId: Number(examId.value), bytes: await workbookBytes(file) })
-    if (!updateExisting.value) {
-      const existing = new Set(rows.value.filter(row => row.details.length > 0 || row.remark).map(row => row.student_id))
-      const count = new Set(
-        [...preview.value.changes, ...preview.value.remarks]
-          .filter(change => existing.has(change.student_id))
-          .map(change => change.student_id),
-      ).size
-      if (count) preview.value.errors.push(`${count} 名学生已有成绩，勾选「按学号更新已有成绩」后重新选择文件。`)
-    }
-    editor.value = null
-    templateEditor.value = null
-    scoreDraft.value = null
-    if (preview.value.errors.length) notifyWarning(`预检发现 ${preview.value.errors.length} 项错误，请修正后重新导入`)
-    else notifyInfo('预检通过，核对统计后点击「确认导入」')
-  })
-}
-
-async function importPreview() {
-  if (!preview.value || preview.value.errors.length) return
-  await run(async () => {
-    await invoke('save_scores', {
-      examId: Number(examId.value),
-      input: preview.value.changes,
-      remarks: preview.value.remarks,
-      expected: preview.value.snapshot,
-    })
-    preview.value = null
-    reviewRevision.value += 1
-    await refreshRows()
-    activeTab.value = 'scores'
-    notifySuccess('成绩导入成功，排名与等级已更新')
-  })
+async function finishImport() {
+  reviewRevision.value += 1
+  activeTab.value = 'scores'
+  await run(refreshRows)
+  notifySuccess('成绩导入成功，排名与等级已更新')
 }
 
 watch(
@@ -610,7 +578,6 @@ watch(
     examId.value = null
     editor.value = null
     templateEditor.value = null
-    preview.value = null
     scoreDraft.value = null
     void refreshExams().catch(notifyError)
   },
@@ -636,7 +603,7 @@ onMounted(() => {
           <span class="form-label">{{ t('当前考试') }}</span>
           <ElSelect
             :model-value="examId"
-            :disabled="saving || !exams.length"
+            :disabled="saving || importCommitting || !exams.length"
             :placeholder="t('暂无考试，请先新建')"
             style="width: 260px"
             @change="changeExam"
@@ -655,17 +622,17 @@ onMounted(() => {
         </div>
 
         <div class="action-group">
-          <ElButton type="primary" :icon="Plus" :disabled="saving" @click="newExam">{{ t('新建考试') }}</ElButton>
-          <ElButton :icon="Edit" :disabled="saving || !activeExam" @click="editExam">{{ t('编辑考试') }}</ElButton>
-          <ElButton :disabled="saving || !activeExam || activeExam.is_current" @click="setCurrent">{{ t('设为当前') }}</ElButton>
-          <ElButton type="success" plain :icon="Check" :disabled="saving || !activeExam" @click="syncLevels">
+          <ElButton type="primary" :icon="Plus" :disabled="saving || importCommitting" @click="newExam">{{ t('新建考试') }}</ElButton>
+          <ElButton :icon="Edit" :disabled="saving || importCommitting || !activeExam" @click="editExam">{{ t('编辑考试') }}</ElButton>
+          <ElButton :disabled="saving || importCommitting || !activeExam || activeExam.is_current" @click="setCurrent">{{ t('设为当前') }}</ElButton>
+          <ElButton type="success" plain :icon="Check" :disabled="saving || importCommitting || !activeExam" @click="syncLevels">
             {{ t('同步等级到学生档案') }}
           </ElButton>
         </div>
       </section>
 
       <div class="page-card tabs-shell">
-        <ElTabs v-model="activeTab">
+        <ElTabs v-model="activeTab" :before-leave="beforeTabLeave">
           <ElTabPane :label="t('逐生成绩 ({0}/{1})', scoredCount, rows.length)" name="scores">
             <template v-if="activeExam">
               <div class="filter-bar">
@@ -774,17 +741,20 @@ onMounted(() => {
                 <div class="io-card">
                   <h3>{{ t('批量导入成绩（.xlsx）') }}</h3>
                   <p class="form-hint">
-                    {{ t('支持原版成绩表表头，学号请保留文本格式。空白单元格保留原成绩，填写「缺考」或「清空」可修改状态。导入先预检，存在错误时整批不写入。') }}
+                    {{ t('学号须为文本。空白保留原成绩，填写「缺考」或「清空」可修改成绩状态。') }}
                   </p>
-                  <div class="io-controls">
-                    <ElCheckbox v-model="updateExisting" :disabled="saving" @change="preview = null">
-                      {{ t('按学号更新已有成绩') }}
-                    </ElCheckbox>
-                    <input ref="fileInput" type="file" accept=".xlsx" class="hidden-file-input" @change="readFile" />
-                    <ElButton type="primary" :icon="Upload" :loading="saving" :disabled="!scoresReady" @click="triggerFilePick">
-                      {{ t('选择 Excel 成绩文件并预检') }}
-                    </ElButton>
-                  </div>
+                  <ExcelImportAssistant
+                    v-if="activeTab === 'io'"
+                    ref="importAssistant"
+                    mode="scores"
+                    :class-id="classId"
+                    :exam-id="examId"
+                    :subjects="activeExam.subjects"
+                    :disabled="saving || !scoresReady"
+                    :before-open="canLeave"
+                    @opened="closeEditorsForImport"
+                    @committed="finishImport"
+                  />
                 </div>
 
                 <div class="io-card">
@@ -802,31 +772,6 @@ onMounted(() => {
                 </div>
               </div>
 
-              <div v-if="preview" class="preview-box">
-                <div class="preview-head">
-                  <h3>{{ t('导入预检结果') }}</h3>
-                  <div class="action-group">
-                    <ElTag type="success" effect="light">{{ t('新增') }} {{ preview.additions }}</ElTag>
-                    <ElTag type="primary" effect="light">{{ t('覆盖') }} {{ preview.replacements }}</ElTag>
-                    <ElTag type="warning" effect="light">{{ t('清空') }} {{ preview.clears }}</ElTag>
-                    <ElTag type="info" effect="light">{{ t('备注') }} {{ preview.remarks.length }}</ElTag>
-                    <ElTag :type="preview.errors.length ? 'danger' : 'success'" effect="dark">
-                      {{ t('错误') }} {{ preview.errors.length }}
-                    </ElTag>
-                  </div>
-                </div>
-                <ElAlert v-if="preview.errors.length" type="error" show-icon :closable="false" :title="t('存在以下错误，修复后请重新选择文件')">
-                  <ul class="error-list">
-                    <li v-for="(error, index) in preview.errors" :key="index">{{ localizeMessage(error) }}</li>
-                  </ul>
-                </ElAlert>
-                <div class="drawer-footer" style="margin-top: 14px">
-                  <ElButton :disabled="saving" @click="preview = null">{{ t('取消') }}</ElButton>
-                  <ElButton type="primary" :loading="saving" :disabled="preview.errors.length > 0" @click="importPreview">
-                    {{ t('确认导入（') }}{{ preview.changes.length }} {{ t('项变更）') }}
-                  </ElButton>
-                </div>
-              </div>
             </template>
             <ElEmpty v-else :description="t('请先选择或新建一场考试')" />
           </ElTabPane>
@@ -1184,34 +1129,6 @@ onMounted(() => {
   margin-top: auto;
   display: grid;
   gap: 10px;
-}
-
-.preview-box {
-  margin-top: 16px;
-  padding: 16px;
-  border: 1px solid #e2ece8;
-  border-radius: 10px;
-  background: #ffffff;
-}
-
-.preview-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.preview-head h3 {
-  margin: 0;
-  font-size: 15px;
-}
-
-.error-list {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font-size: 12px;
 }
 
 .subject-score-row {

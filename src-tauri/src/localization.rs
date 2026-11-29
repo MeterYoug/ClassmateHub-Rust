@@ -43,6 +43,7 @@ mod tests {
             "考试成绩.xlsx",
             "成绩导入模板.xlsx",
             "{0}资料.xlsx",
+            "选择 Excel 文件",
         ] {
             assert_eq!(dialog_text(None, source), source);
             for locale in ["en", "zh-Hant", "ja", "ko"] {

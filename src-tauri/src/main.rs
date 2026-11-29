@@ -4,6 +4,7 @@ mod database;
 mod scores;
 mod score_analytics;
 mod spreadsheet;
+mod import_session;
 mod seating;
 mod plans;
 mod plan_export;
@@ -278,17 +279,27 @@ fn save_subject_template(database: State<'_, Database>, subject: scores::Subject
     scores::save_subject_template(&mut connection, subject, expected)
 }
 
+#[tauri::command]
+fn lock_app(
+    lock: State<'_, app_lock::AppLock>,
+    sessions: State<'_, import_session::ImportSessions>,
+) -> Result<app_lock::AppLockStatus, String> {
+    app_lock::lock_with_import_sessions(lock, Some(&sessions))
+}
+
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, score_distribution, compare_exams, student_score_trend, list_review_students, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
         plan_commands::inspect_plan_inputs, plan_commands::new_manual_plan, plan_commands::generate_plan, plan_commands::regenerate_plan, plan_commands::generate_rotation_plan, plan_commands::regenerate_rotation_plan, plan_commands::evaluate_rotation, plan_commands::adjust_plan, plan_commands::list_plans, plan_commands::open_plan, plan_commands::save_plan, plan_commands::save_active_plan, plan_commands::activate_plan, plan_commands::copy_plan, plan_commands::plan_export_sheet, plan_commands::export_plan_workbook, plan_commands::export_plan_image,
         recovery::recovery_status, recovery::export_backup, recovery::inspect_backup, recovery::apply_backup, recovery::discard_backup, recovery::retry_rollback,
+        import_session::open_import_workbook, import_session::inspect_import_sheet, import_session::preview_mapped_import,
+        import_session::commit_mapped_import, import_session::discard_import_session,
         ai::ai_settings, ai::save_ai_settings, ai::test_ai_connection, ai::list_ai_profiles, ai::save_ai_profile,
         ai::change_ai_profile, ai::test_ai_profile, ai::fetch_ai_models, ai::prepare_ai, ai::run_ai, ai::cancel_ai, ai::fallback_ai,
         about::about_info, about::check_app_update, about::download_update_asset,
         app_lock::app_lock_status, app_lock::unlock_app, app_lock::recover_app_lock,
-        app_lock::lock_app, app_lock::setup_app_lock, app_lock::change_app_lock_password,
+        lock_app, app_lock::setup_app_lock, app_lock::change_app_lock_password,
         app_lock::regenerate_recovery_code, app_lock::update_app_lock_settings, app_lock::disable_app_lock];
-    builder.invoke_handler(move |invoke: tauri::ipc::Invoke<R>| {
+    builder.manage(import_session::ImportSessions::default()).invoke_handler(move |invoke: tauri::ipc::Invoke<R>| {
         let public = matches!(invoke.message.command(), "app_lock_status" | "unlock_app" | "recover_app_lock");
         if !public {
             if let Err(error) = app_lock::ensure_unlocked(invoke.message.webview().app_handle()) {

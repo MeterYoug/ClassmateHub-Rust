@@ -41,6 +41,7 @@ const { default: LockScreen } = await import('../src/LockScreen.vue')
 const { default: SecurityLock } = await import('../src/SecurityLock.vue')
 const { default: ClassroomView } = await import('../src/ClassroomMode.vue?render')
 const { default: ReviewView } = await import('../src/ScoreReview.vue?render')
+const { default: ImportAssistant } = await import('../src/ExcelImportAssistant.vue')
 const { default: AppView } = await import('../src/App.vue?render')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
 globalThis.window = Object.assign(new EventTarget(), { atob, btoa, crypto })
@@ -1629,14 +1630,154 @@ test('saving and importing scores refreshes review when returning to the tab', a
   assert.deepEqual(reviewScores, [0, 8000])
   scores.activeTab.value = 'io'
   recordedScore = 9000
-  scores.preview.value = { errors: [], changes: [{ student_id: 1, value: '90' }], remarks: [], snapshot: 'fixture' }
-  await scores.importPreview()
+  await scores.finishImport()
   assert.equal(scores.reviewRevision.value, 2)
   scores.activeTab.value = 'review'
   await setImmediate()
   assert.deepEqual(reviewScores, [0, 8000, 9000])
   const source = readFileSync(new URL('../src/Scores.vue', import.meta.url), 'utf8')
   assert.match(source, /<ScoreReview\s+:active="activeTab === 'review'"[\s\S]*?:revision="reviewRevision"/)
+})
+
+
+const importWorkbookFixture = (token, automatic = true) => ({
+  session_token: token, file_name: 'test.xlsx', sheet_index: 0, header_row: 1, auto_template_matched: automatic,
+  sheets: [{ index: 0, name: 'Sheet1' }, { index: 1, name: 'Sheet2' }],
+})
+const importInspectionFixture = (args) => ({
+  sheet_name: 'Sheet' + (args.sheetIndex + 1), header_row: args.headerRow, template_compatible: true,
+  columns: [], sample_rows: [], suggested_mappings: [{ col_index: 3, field: 'student_no' }, { col_index: 4, field: 'subject:10' }],
+})
+const importPreviewFixture = (token, errors = []) => ({
+  preview_token: token, errors, total_errors: errors.length,
+  stats: { students: 1, affected_students: 1, additions: 1, replacements: 0, clears: 0, remark_changes: 0 },
+})
+
+test('score import follows score readiness, rejects a protected student, and revalidates any changes', async t => {
+  const dom = createTestDom(t)
+  const slowRows = Promise.withResolvers()
+  const calls = []
+  let importState, scores
+  let failRefresh = false
+  mockIPC((command, args) => {
+    calls.push([command, args])
+    if (command === 'list_exams') return [reviewExam(1), reviewExam(2)]
+    if (command === 'list_scores') {
+      if (failRefresh) return Promise.reject('刷新失败')
+      if (args.examId === 2) return slowRows.promise
+      return []
+    }
+    if (command === 'open_import_workbook') return importWorkbookFixture('score-' + args.examId)
+    if (command === 'inspect_import_sheet') return importInspectionFixture(args)
+    if (command === 'preview_mapped_import') {
+      return args.updateExisting ? importPreviewFixture('ready') : importPreviewFixture(null, [
+        { coordinate: 'Sheet1!D7', message: '该学生已有成绩或备注，请启用覆盖已有成绩' },
+      ])
+    }
+    return []
+  })
+  t.after(clearMocks)
+  t.mock.method(ElMessage, 'error', () => {})
+  t.mock.method(ElMessage, 'success', () => {})
+  const assistant = { ...ImportAssistant, setup(props, context) {
+    importState = ImportAssistant.setup(props, context)
+    return () => null
+  } }
+  const editor = { ...Scores, setup(props, context) {
+    scores = Scores.setup(props, context)
+    return () => h(assistant, {
+      mode: 'scores', classId: props.classId, examId: scores.examId.value,
+      disabled: !scores.scoresReady.value || scores.saving.value,
+      beforeOpen: scores.canLeave, onOpened: scores.closeEditorsForImport, onCommitted: scores.finishImport,
+    })
+  } }
+  dom.mount(editor, { classId: 1 })
+  await setImmediate()
+  const switching = scores.changeExam(2)
+  await nextTick()
+  assert.equal(scores.scoresReady.value, false)
+  await importState.chooseFile()
+  assert.ok(!calls.some(([command]) => command === 'open_import_workbook'))
+  slowRows.resolve([])
+  await switching
+  await nextTick()
+  await importState.chooseFile()
+  assert.equal(importState.expanded.value, false)
+  assert.equal(importState.preview.value.errors[0].coordinate, 'Sheet1!D7')
+  await importState.commit()
+  assert.ok(!calls.some(([command]) => command === 'commit_mapped_import'))
+
+  importState.changeUpdate(true)
+  assert.equal(importState.preview.value, null)
+  await importState.runPreview()
+  importState.changeMapping(4, 'subject:11')
+  assert.equal(importState.preview.value, null)
+  await importState.runPreview()
+  assert.equal(calls.filter(([command]) => command === 'preview_mapped_import').at(-1)[1].mappings[1].field, 'subject:11')
+  failRefresh = true
+  await Promise.all([importState.commit(), importState.commit()])
+  await setImmediate()
+  assert.deepEqual(calls.filter(([command]) => command === 'commit_mapped_import').map(([, args]) => args), [
+    { sessionToken: 'score-2', previewToken: 'ready' },
+  ])
+  assert.equal(scores.reviewRevision.value, 1)
+  assert.equal(scores.scoresReady.value, false)
+  const source = readFileSync(new URL('../src/Scores.vue', import.meta.url), 'utf8')
+  assert.match(source, /<ExcelImportAssistant[\s\S]*?:disabled="saving \|\| !scoresReady"[\s\S]*?@committed="finishImport"/)
+})
+
+test('import assistant drops late previews and native picks on exam or class changes', async t => {
+  const dom = createTestDom(t)
+  const delayedPreview = Promise.withResolvers()
+  const delayedOpen = Promise.withResolvers()
+  const classId = ref(1)
+  const examId = ref(10)
+  const calls = []
+  let state
+  mockIPC((command, args) => {
+    calls.push([command, args])
+    if (command === 'open_import_workbook') {
+      if (args.examId === 20) return delayedOpen.promise
+      return importWorkbookFixture('multi-sheet', false)
+    }
+    if (command === 'inspect_import_sheet') return importInspectionFixture(args)
+    if (command === 'preview_mapped_import') return delayedPreview.promise
+    return null
+  })
+  t.after(clearMocks)
+  const assistant = { ...ImportAssistant, setup(props, context) {
+    state = ImportAssistant.setup(props, context)
+    return () => null
+  } }
+  dom.mount({ setup: () => () => h(assistant, { mode: 'scores', classId: classId.value, examId: examId.value }) })
+  await state.chooseFile()
+  assert.equal(state.expanded.value, true)
+  assert.equal(state.preview.value, null)
+  state.changeSheet(1)
+  await setImmediate()
+  state.changeHeader(5)
+  await setImmediate()
+  assert.deepEqual(calls.filter(([command]) => command === 'inspect_import_sheet').at(-1)[1], {
+    sessionToken: 'multi-sheet', sheetIndex: 1, headerRow: 5,
+  })
+  const previewing = state.runPreview()
+  await nextTick()
+  examId.value = 20
+  await nextTick()
+  delayedPreview.resolve(importPreviewFixture('obsolete'))
+  await previewing
+  assert.equal(state.workbook.value, null)
+  assert.equal(state.preview.value, null)
+  const opening = state.chooseFile()
+  await setImmediate()
+  classId.value = 2
+  await nextTick()
+  delayedOpen.resolve(importWorkbookFixture('late-picker'))
+  await opening
+  assert.equal(state.workbook.value, null)
+  assert.deepEqual(calls.filter(([command]) => command === 'discard_import_session').map(([, args]) => args.sessionToken), [
+    'multi-sheet', 'late-picker',
+  ])
 })
 
 test('classroom and review controls, placeholders, and backend errors are localized across five languages', t => {

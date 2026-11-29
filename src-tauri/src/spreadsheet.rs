@@ -1,5 +1,4 @@
-use std::{collections::{HashMap, HashSet}, io::Cursor};
-use calamine::{Data, Reader, Xlsx};
+use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use crate::scores::{self, ScoreInput, ScoreRemark};
@@ -18,26 +17,10 @@ pub struct ScorePreview {
 }
 
 fn sheet(bytes: Vec<u8>) -> Result<Vec<Vec<String>>, String> {
-    if bytes.len() > 10 * 1024 * 1024 { return Err("文件超过 10 MB".into()); }
-    let mut workbook: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(err)?;
-    let first = workbook.sheet_names().first().cloned().ok_or("工作簿没有工作表")?;
-    let range = workbook.worksheet_range(&first).map_err(err)?;
-    if range.height() > 10001 || range.width() > 200 { return Err("表格超过 10000 行或 200 列".into()); }
-    for (index, row) in range.rows().enumerate().skip(1) {
-        if let Some(cell) = row.first() {
-            if !matches!(cell, Data::String(_) | Data::Empty) { return Err(format!("第 {} 行：学号必须为文本格式", index + 1)); }
-        }
-    }
-    Ok(range.rows().map(|row| row.iter().map(|cell| match cell {
-        Data::Empty => String::new(),
-        Data::String(s) => s.trim().to_string(),
-        Data::Int(n) => n.to_string(),
-        Data::Float(n) => n.to_string(),
-        other => other.to_string(),
-    }).collect()).collect())
+    crate::import_session::read_first_sheet_rows(&bytes)
 }
 
-fn score_subject_headers(subjects: &[scores::Subject]) -> Vec<String> {
+pub(crate) fn score_subject_headers(subjects: &[scores::Subject]) -> Vec<String> {
     let names: HashSet<_> = subjects.iter().map(|s| s.name.as_str()).collect();
     subjects.iter().map(|subject| {
         let mut title = subject.name.clone();
@@ -201,7 +184,7 @@ pub fn score_workbook(db: &Connection, exam_id: i64, export: bool, by_student_no
 
 pub type StudentImport = serde_json::Map<String, serde_json::Value>;
 
-const STUDENT_COLUMNS: &[(&str, &str)] = &[
+pub(crate) const STUDENT_COLUMNS: &[(&str, &str)] = &[
     ("学号", "student_no"), ("学生姓名", "name"), ("性别", "gender"), ("身高厘米", "height"),
     ("视力等级", "eyesight"), ("成绩等级", "score_level"), ("纪律等级", "discipline"),
     ("特殊需求", "notes"), ("排序号", "sort_no"), ("备注", "remark"),
@@ -214,7 +197,7 @@ pub struct StudentPreview {
     pub snapshot: String,
 }
 
-fn student_snapshot(db: &Connection, class_id: i64) -> Result<String, String> {
+pub(crate) fn student_snapshot(db: &Connection, class_id: i64) -> Result<String, String> {
     let class = crate::database::list(db, "classes", None)?.into_iter().find(|c| c["id"].as_i64() == Some(class_id)).ok_or("班级不存在")?;
     serde_json::to_string(&(class, crate::database::list(db, "students", Some(class_id))?)).map_err(err)
 }
@@ -257,7 +240,7 @@ pub fn student_preview(db: &Connection, class_id: i64, bytes: Vec<u8>, update_ex
     Ok(StudentPreview { errors, students, snapshot })
 }
 
-fn student_value(key: &str, value: &str) -> Result<serde_json::Value, String> {
+pub(crate) fn student_value(key: &str, value: &str) -> Result<serde_json::Value, String> {
     use serde_json::Value;
     let label = match (key, value) {
         ("gender", "0" | "男") => "男",

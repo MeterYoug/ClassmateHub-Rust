@@ -606,3 +606,53 @@ fn ipc_rule_and_relation_lifecycle_rejects_conflicts_and_cross_class_links() {
     call(&window, "save_record", json!({"resource":"rules","expected":disabled_rule,"data":enabled_rule})).unwrap();
     assert_eq!(call(&window, "list_records", json!({"resource":"rules","classId":class_id})).unwrap()[0]["active"], 1);
 }
+
+#[test]
+fn third_phase_commands_fail_closed_and_import_tokens_do_not_survive_locking() {
+    const COMMANDS: &[&str] = &[
+        "open_import_workbook", "inspect_import_sheet", "preview_mapped_import",
+        "commit_mapped_import", "discard_import_session",
+    ];
+    let missing = with_commands(mock_builder()).build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&missing, "main", Default::default()).build().unwrap();
+    for command in COMMANDS {
+        assert_eq!(call(&window, command, json!({})).unwrap_err(), "应用锁暂不可用");
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    database::initialize(&mut db).unwrap();
+    db.execute("INSERT INTO seat_class (id,name,school_stage,grade,term) VALUES(1,'班','','','')", []).unwrap();
+    let app = with_commands(mock_builder().manage(Database(Mutex::new(db), Default::default()))
+        .manage(app_lock::AppLock::load(directory.path().into())))
+        .build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    call(&window, "setup_app_lock", json!({"password":"fixture-password"})).unwrap();
+    let bytes = spreadsheet::records_workbook("students", &[json!({"student_no":"0012","name":"甲"})]).unwrap();
+    let sessions = app.state::<import_session::ImportSessions>();
+    let session = import_session::stage_fixture(&sessions, 1, bytes.clone());
+    let inspect_args = json!({"sessionToken":session,"sheetIndex":0,"headerRow":1});
+    let inspected = call(&window, "inspect_import_sheet", inspect_args.clone()).unwrap();
+    let preview = call(&window, "preview_mapped_import", json!({
+        "sessionToken":session,"sheetIndex":0,"headerRow":1,"mappings":inspected["suggested_mappings"],"updateExisting":false
+    })).unwrap();
+    assert_eq!(preview["total_errors"], 0);
+    let commit_args = json!({"sessionToken":session,"previewToken":preview["preview_token"]});
+    call(&window, "lock_app", json!({})).unwrap();
+    for command in COMMANDS {
+        assert_eq!(call(&window, command, json!({})).unwrap_err(), app_lock::LOCKED);
+    }
+    call(&window, "unlock_app", json!({"password":"fixture-password"})).unwrap();
+    assert_eq!(call(&window, "commit_mapped_import", commit_args).unwrap_err(), "导入会话已失效，请重新选择文件");
+    assert_eq!(call(&window, "list_records", json!({"resource":"students","classId":1})).unwrap(), json!([]));
+
+    let session = import_session::stage_fixture(&sessions, 1, bytes);
+    let preview = call(&window, "preview_mapped_import", json!({
+        "sessionToken":session,"sheetIndex":0,"headerRow":1,"mappings":inspected["suggested_mappings"],"updateExisting":false
+    })).unwrap();
+    let commit_args = json!({"sessionToken":session,"previewToken":preview["preview_token"]});
+    call(&window, "commit_mapped_import", commit_args.clone()).unwrap();
+    assert_eq!(call(&window, "commit_mapped_import", commit_args).unwrap_err(), "预检已失效，请重新预检");
+    let students = call(&window, "list_records", json!({"resource":"students","classId":1})).unwrap();
+    assert_eq!(students[0]["student_no"], "0012");
+}

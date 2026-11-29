@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 pub const LOCKED: &str = "应用已锁定，请先输入密码解锁";
 const CORRUPTED: &str = "应用锁配置损坏。请检查或移除应用数据目录中的 app-lock.json，再重新启动。";
 const NOT_ENABLED: &str = "尚未开启应用锁";
-const UNAVAILABLE: &str = "应用锁暂不可用";
+pub(crate) const UNAVAILABLE: &str = "应用锁暂不可用";
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MEMORY_COST: u32 = 19_456;
 const TIME_COST: u32 = 2;
@@ -295,15 +295,24 @@ pub fn ensure_unlocked<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     with_unlocked(app, || Ok(()))
 }
 
+impl AppLock {
+    pub(crate) fn run_unlocked<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self.state()?;
+        state.ensure_unlocked()?;
+        operation()
+    }
+}
+
 pub fn with_unlocked<R: Runtime, T>(
     app: &AppHandle<R>,
     operation: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    // Hold the state through short commits so locking cannot interleave with the final rename.
+    // Hold the state through short commits so locking cannot interleave with file creation or rename.
     let lock = app.try_state::<AppLock>().ok_or(UNAVAILABLE)?;
-    let state = lock.state()?;
-    state.ensure_unlocked()?;
-    operation()
+    lock.run_unlocked(operation)
 }
 
 #[tauri::command]
@@ -343,11 +352,21 @@ pub fn recover_app_lock(
     })
 }
 
-#[tauri::command]
+#[cfg(test)]
 pub fn lock_app(lock: State<'_, AppLock>) -> Result<AppLockStatus, String> {
+    lock_with_import_sessions(lock, None)
+}
+
+pub fn lock_with_import_sessions(
+    lock: State<'_, AppLock>,
+    sessions: Option<&crate::import_session::ImportSessions>,
+) -> Result<AppLockStatus, String> {
     let mut state = lock.state()?;
     state.config()?;
     state.locked = true;
+    if let Some(sessions) = sessions {
+        sessions.clear();
+    }
     Ok(state.status())
 }
 

@@ -188,7 +188,18 @@ impl Storage {
         })
     }
 
+    #[cfg(test)]
     fn restore(&self, database: &Database, token: &str) -> Result<Outcome, String> {
+        self.restore_with_sessions(database, token, None, None)
+    }
+
+    fn restore_with_sessions(
+        &self,
+        database: &Database,
+        token: &str,
+        sessions: Option<&crate::import_session::ImportSessions>,
+        lock: Option<&crate::app_lock::AppLock>,
+    ) -> Result<Outcome, String> {
         let path = {
             let mut staged = self.staged.lock().map_err(error)?;
             if !staged.as_ref().is_some_and(|(id, _)| id == token) {
@@ -196,7 +207,7 @@ impl Storage {
             }
             staged.take().unwrap().1
         };
-        self.restore_file(database, &path, || self.verify_live())
+        self.restore_file(database, &path, || self.verify_live(), sessions, lock)
     }
 
     fn restore_file(
@@ -204,45 +215,60 @@ impl Storage {
         database: &Database,
         path: &Path,
         verify: impl FnOnce() -> Result<Connection, String>,
+        sessions: Option<&crate::import_session::ImportSessions>,
+        lock: Option<&crate::app_lock::AppLock>,
     ) -> Result<Outcome, String> {
         let source = open_readonly(path)?;
         validate(&source, database::VERSION, true)?;
         let mut target = database.connection()?;
-        write_backup(&target, &self.point())?;
-        write_atomic(&self.marker(), b"pending\n").map_err(error)?;
-        database.1.store(true, Ordering::Release);
-        let result = copy_database(&source, &mut target)
-            .and_then(|_| verify())
-            .and_then(|new| {
-                fs::remove_file(self.marker()).map_err(error)?;
-                Ok(new)
-            });
-        match result {
-            Ok(connection) => {
-                *target = connection;
-                database.1.store(false, Ordering::Release);
-                Ok(Outcome {
-                    status: "restored",
-                    message: "恢复完成，已加载备份中的数据".into(),
-                })
-            }
-            Err(reason) => match self.rollback() {
+        let execute = || {
+            write_backup(&target, &self.point())?;
+            write_atomic(&self.marker(), b"pending\n").map_err(error)?;
+            database.1.store(true, Ordering::Release);
+            let result = copy_database(&source, &mut target)
+                .and_then(|_| verify())
+                .and_then(|new| {
+                    fs::remove_file(self.marker()).map_err(error)?;
+                    Ok(new)
+                });
+            match result {
                 Ok(connection) => {
                     *target = connection;
+                    if let Some(sessions) = sessions {
+                        sessions.clear();
+                    }
                     database.1.store(false, Ordering::Release);
                     Ok(Outcome {
-                        status: "rolled_back",
-                        message: format!("恢复失败，已回退到恢复前的数据：{reason}"),
+                        status: "restored",
+                        message: "恢复完成，已加载备份中的数据".into(),
                     })
                 }
-                Err(_) => Ok(Outcome {
-                    status: "blocked",
-                    message: format!(
-                        "恢复失败且回退未完成，已暂停业务访问。恢复点：{}",
-                        self.point().display()
-                    ),
-                }),
-            },
+                Err(reason) => match self.rollback() {
+                    Ok(connection) => {
+                        *target = connection;
+                        if let Some(sessions) = sessions {
+                            sessions.clear();
+                        }
+                        database.1.store(false, Ordering::Release);
+                        Ok(Outcome {
+                            status: "rolled_back",
+                            message: format!("恢复失败，已回退到恢复前的数据：{reason}"),
+                        })
+                    }
+                    Err(_) => Ok(Outcome {
+                        status: "blocked",
+                        message: format!(
+                            "恢复失败且回退未完成，已暂停业务访问。恢复点：{}",
+                            self.point().display()
+                        ),
+                    }),
+                },
+            }
+        };
+        if let Some(lock) = lock {
+            lock.run_unlocked(execute)
+        } else {
+            execute()
         }
     }
 }
@@ -463,8 +489,15 @@ pub async fn apply_backup<R: tauri::Runtime>(
 ) -> Result<Outcome, String> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::app_lock::ensure_unlocked(&app)?;
-        app.state::<Storage>()
-            .restore(&app.state::<Database>(), &token)
+        let lock = app
+            .try_state::<crate::app_lock::AppLock>()
+            .ok_or(crate::app_lock::UNAVAILABLE)?;
+        app.state::<Storage>().restore_with_sessions(
+            &app.state::<Database>(),
+            &token,
+            Some(&app.state::<crate::import_session::ImportSessions>()),
+            Some(&lock),
+        )
     })
     .await
     .map_err(error)?
@@ -484,13 +517,15 @@ pub async fn retry_rollback<R: tauri::Runtime>(app: AppHandle<R>) -> Result<(), 
     tauri::async_runtime::spawn_blocking(move || {
         let database = app.state::<Database>();
         let mut connection = database.0.lock().map_err(error)?;
-        crate::app_lock::ensure_unlocked(&app)?;
-        if !database.1.load(Ordering::Acquire) {
-            return Err("当前没有中断的恢复".into());
-        }
-        *connection = app.state::<Storage>().rollback()?;
-        database.1.store(false, Ordering::Release);
-        Ok(())
+        crate::app_lock::with_unlocked(&app, || {
+            if !database.1.load(Ordering::Acquire) {
+                return Err("当前没有中断的恢复".into());
+            }
+            *connection = app.state::<Storage>().rollback()?;
+            database.1.store(false, Ordering::Release);
+            app.state::<crate::import_session::ImportSessions>().clear();
+            Ok(())
+        })
     })
     .await
     .map_err(error)?
@@ -507,6 +542,129 @@ mod tests {
 
     fn add_class(db: &Connection, name: &str) {
         db.execute("INSERT INTO seat_class(name,school_stage,grade,term) VALUES(?,'初中','七年级','测试学期')",[name]).unwrap();
+    }
+
+    #[test]
+    fn restores_the_same_snapshot_and_still_revokes_import_sessions() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::new(directory.path().into()).unwrap();
+        let (connection, _) = storage.open().unwrap();
+        add_class(&connection, "合成班级");
+        let path = directory.path().join("same.classmatehub-backup");
+        write_backup(&connection, &path).unwrap();
+        let database = Database(std::sync::Mutex::new(connection), Default::default());
+        let backup = storage.inspect(&database, &path).unwrap();
+        let sessions = crate::import_session::ImportSessions::default();
+        let bytes = crate::spreadsheet::student_template().unwrap();
+        let token = crate::import_session::stage_fixture(&sessions, 1, bytes);
+        assert!(!token.is_empty());
+        assert_eq!(storage.restore_with_sessions(&database, &backup.token, Some(&sessions), None).unwrap().status, "restored");
+        assert!(!sessions.has_fixture(&token));
+    }
+
+    #[test]
+    fn restore_rechecks_app_lock_after_acquiring_database_lock() {
+        use std::sync::{Arc, Barrier};
+
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Arc::new(Storage::new(directory.path().into()).unwrap());
+        let (connection, _) = storage.open().unwrap();
+        add_class(&connection, "锁定前原班级");
+        let incoming_file = directory.path().join("incoming.classmatehub-backup");
+        let mut incoming = Connection::open(&incoming_file).unwrap();
+        database::initialize(&mut incoming).unwrap();
+        incoming.pragma_update(None, "application_id", PRODUCT_ID).unwrap();
+        add_class(&incoming, "备份新班级");
+        drop(incoming);
+
+        let database = Arc::new(Database(std::sync::Mutex::new(connection), Default::default()));
+        let backup = storage.inspect(&database, &incoming_file).unwrap();
+        let lock_dir = tempfile::tempdir().unwrap();
+        {
+            let setup_app = crate::with_commands(
+                tauri::test::mock_builder()
+                    .manage(crate::app_lock::AppLock::load(lock_dir.path().into())),
+            )
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+            let setup_window = tauri::WebviewWindowBuilder::new(&setup_app, "main", Default::default())
+                .build()
+                .unwrap();
+            tauri::test::get_ipc_response(
+                &setup_window,
+                tauri::webview::InvokeRequest {
+                    cmd: "setup_app_lock".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: "http://tauri.localhost".parse().unwrap(),
+                    body: serde_json::json!({"password":"fixture-password"}).into(),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+            .unwrap();
+        }
+        let sessions = Arc::new(crate::import_session::ImportSessions::default());
+        let app = crate::with_commands(
+            tauri::test::mock_builder()
+                .manage(crate::app_lock::AppLock::load(lock_dir.path().into())),
+        )
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: "unlock_app".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: serde_json::json!({"password":"fixture-password"}).into(),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .unwrap();
+        let app_handle = app.handle().clone();
+        let entered = Arc::new(Barrier::new(2));
+        let db_guard = database.0.lock().unwrap();
+        let storage_thread = Arc::clone(&storage);
+        let database_thread = Arc::clone(&database);
+        let sessions_thread = Arc::clone(&sessions);
+        let entered_thread = Arc::clone(&entered);
+        let token = backup.token.clone();
+        let worker = std::thread::spawn(move || {
+            let lock_state = app_handle.state::<crate::app_lock::AppLock>();
+            entered_thread.wait();
+            storage_thread.restore_with_sessions(
+                &database_thread,
+                &token,
+                Some(&sessions_thread),
+                Some(&lock_state),
+            )
+        });
+        entered.wait();
+        // Give the worker thread a moment to validate backup and block on database mutex, then lock app.
+        std::thread::sleep(Duration::from_millis(40));
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: "lock_app".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: serde_json::json!({}).into(),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .unwrap();
+        drop(db_guard);
+        assert_eq!(worker.join().unwrap().err().as_deref(), Some(crate::app_lock::LOCKED));
+        assert_eq!(class_name(&database.connection().unwrap()), "锁定前原班级");
+        assert!(!storage.marker().exists());
     }
 
     #[test]
@@ -613,13 +771,20 @@ mod tests {
         assert!(storage
             .inspect(&db, &corrupt.with_file_name("future.classmatehub-backup"))
             .is_err());
+        let rollback_sessions = crate::import_session::ImportSessions::default();
+        let rollback_token = crate::import_session::stage_fixture(
+            &rollback_sessions,
+            1,
+            crate::spreadsheet::student_template().unwrap(),
+        );
         let outcome = storage
             .restore_file(&db, &incoming_file, || {
                 assert_eq!(class_name(&storage.verify_live().unwrap()), "备份中的班级");
                 Err("模拟提交后的校验失败".into())
-            })
+            }, Some(&rollback_sessions), None)
             .unwrap();
         assert_eq!(outcome.status, "rolled_back");
+        assert!(!rollback_sessions.has_fixture(&rollback_token));
         assert_eq!(class_name(&db.connection().unwrap()), "恢复前班级");
         assert!(!storage.marker().exists());
         let token = storage.inspect(&db, &incoming_file).unwrap().token;
