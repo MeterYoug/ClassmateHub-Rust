@@ -49,6 +49,7 @@ struct Counts {
     students: i64,
     exams: i64,
     plans: i64,
+    exam_arrangements: i64,
 }
 
 #[derive(Serialize)]
@@ -127,7 +128,8 @@ impl Storage {
 
     fn rollback(&self) -> Result<Connection, String> {
         let source = open_readonly(&self.point())?;
-        validate(&source, database::VERSION, true)?;
+        let staged = self.stage_backup(&source, version(&source)?)?;
+        let source = open_readonly(&staged)?;
         let mut target = Connection::open(self.db_path()).map_err(error)?;
         copy_database(&source, &mut target)?;
         drop(target);
@@ -145,14 +147,7 @@ impl Storage {
         Ok(connection)
     }
 
-    fn inspect(&self, database: &Database, path: &Path) -> Result<Summary, String> {
-        *self.staged.lock().map_err(error)? = None;
-        let metadata = fs::metadata(path).map_err(error)?;
-        if !metadata.is_file() {
-            return Err("请选择可读取的备份文件".into());
-        }
-        let source = open_readonly(path)?;
-        let version = version(&source).map_err(|_| "备份文件损坏或无法识别")?;
+    fn stage_backup(&self, source: &Connection, version: i64) -> Result<TempPath, String> {
         if !(1..=database::VERSION).contains(&version) {
             return Err("备份版本无法识别或高于当前应用".into());
         }
@@ -166,10 +161,25 @@ impl Storage {
             .map_err(error)?
             .into_temp_path();
         let mut staged = Connection::open(&temp).map_err(error)?;
-        copy_database(&source, &mut staged)?;
+        copy_database(source, &mut staged)?;
         validate(&staged, version, true)?;
-        database::initialize(&mut staged)?;
-        validate(&staged, database::VERSION, true)?;
+        if version < database::VERSION {
+            database::initialize(&mut staged)?;
+            validate(&staged, database::VERSION, true)?;
+        }
+        Ok(temp)
+    }
+
+    fn inspect(&self, database: &Database, path: &Path) -> Result<Summary, String> {
+        *self.staged.lock().map_err(error)? = None;
+        let metadata = fs::metadata(path).map_err(error)?;
+        if !metadata.is_file() {
+            return Err("请选择可读取的备份文件".into());
+        }
+        let source = open_readonly(path)?;
+        let version = version(&source).map_err(|_| "备份文件损坏或无法识别")?;
+        let temp = self.stage_backup(&source, version)?;
+        let staged = open_readonly(&temp)?;
         let incoming = counts(&staged)?;
         let current = counts(&*database.connection()?)?;
         drop(staged);
@@ -190,7 +200,7 @@ impl Storage {
 
     #[cfg(test)]
     fn restore(&self, database: &Database, token: &str) -> Result<Outcome, String> {
-        self.restore_with_sessions(database, token, None, None)
+        self.restore_with_sessions(database, token, None, None, None)
     }
 
     fn restore_with_sessions(
@@ -199,6 +209,7 @@ impl Storage {
         token: &str,
         sessions: Option<&crate::import_session::ImportSessions>,
         lock: Option<&crate::app_lock::AppLock>,
+        epoch: Option<&crate::DatabaseEpoch>,
     ) -> Result<Outcome, String> {
         let path = {
             let mut staged = self.staged.lock().map_err(error)?;
@@ -207,7 +218,7 @@ impl Storage {
             }
             staged.take().unwrap().1
         };
-        self.restore_file(database, &path, || self.verify_live(), sessions, lock)
+        self.restore_file(database, &path, || self.verify_live(), sessions, lock, epoch)
     }
 
     fn restore_file(
@@ -217,6 +228,7 @@ impl Storage {
         verify: impl FnOnce() -> Result<Connection, String>,
         sessions: Option<&crate::import_session::ImportSessions>,
         lock: Option<&crate::app_lock::AppLock>,
+        epoch: Option<&crate::DatabaseEpoch>,
     ) -> Result<Outcome, String> {
         let source = open_readonly(path)?;
         validate(&source, database::VERSION, true)?;
@@ -225,6 +237,9 @@ impl Storage {
             write_backup(&target, &self.point())?;
             write_atomic(&self.marker(), b"pending\n").map_err(error)?;
             database.1.store(true, Ordering::Release);
+            if let Some(epoch) = epoch {
+                epoch.bump();
+            }
             let result = copy_database(&source, &mut target)
                 .and_then(|_| verify())
                 .and_then(|new| {
@@ -373,7 +388,7 @@ fn validate(db: &Connection, expected: i64, check_id: bool) -> Result<(), String
     {
         return Err("备份未通过数据库完整性或外键检查".into());
     }
-    if expected == database::VERSION {
+    if expected >= 5 {
         let mut stmt = db
             .prepare("SELECT id,class_id FROM seat_plan")
             .map_err(error)?;
@@ -391,12 +406,20 @@ fn validate(db: &Connection, expected: i64, check_id: bool) -> Result<(), String
             }
         }
     }
+    if expected >= 6 {
+        let mut stmt = db.prepare("SELECT id FROM exam_arrangement").map_err(error)?;
+        let records = stmt.query_map([], |row| row.get::<_, i64>(0)).map_err(error)?;
+        for id in records {
+            crate::exam_rooms::validate_stored(db, id.map_err(error)?)
+                .map_err(|_| "备份中有不完整或违反约束的考场方案")?;
+        }
+    }
     Ok(())
 }
 
 fn counts(db: &Connection) -> Result<Counts, String> {
-    db.query_row("SELECT (SELECT count(*) FROM seat_class),(SELECT count(*) FROM seat_student),(SELECT count(*) FROM seat_exam),(SELECT count(*) FROM seat_plan)", [],
-        |row| Ok(Counts {classes:row.get(0)?,students:row.get(1)?,exams:row.get(2)?,plans:row.get(3)?})).map_err(error)
+    db.query_row("SELECT (SELECT count(*) FROM seat_class),(SELECT count(*) FROM seat_student),(SELECT count(*) FROM seat_exam),(SELECT count(*) FROM seat_plan),(SELECT count(*) FROM exam_arrangement)", [],
+        |row| Ok(Counts {classes:row.get(0)?,students:row.get(1)?,exams:row.get(2)?,plans:row.get(3)?,exam_arrangements:row.get(4)?})).map_err(error)
 }
 
 #[tauri::command]
@@ -497,6 +520,7 @@ pub async fn apply_backup<R: tauri::Runtime>(
             &token,
             Some(&app.state::<crate::import_session::ImportSessions>()),
             Some(&lock),
+            Some(&app.state::<crate::DatabaseEpoch>()),
         )
     })
     .await
@@ -522,6 +546,7 @@ pub async fn retry_rollback<R: tauri::Runtime>(app: AppHandle<R>) -> Result<(), 
                 return Err("当前没有中断的恢复".into());
             }
             *connection = app.state::<Storage>().rollback()?;
+            app.state::<crate::DatabaseEpoch>().bump();
             database.1.store(false, Ordering::Release);
             app.state::<crate::import_session::ImportSessions>().clear();
             Ok(())
@@ -545,6 +570,142 @@ mod tests {
     }
 
     #[test]
+    fn pending_version_five_recovery_point_is_upgraded_before_replacing_live_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::new(directory.path().into()).unwrap();
+        let (live, _) = storage.open().unwrap();
+        add_class(&live, "Interrupted");
+        drop(live);
+        let original = database::schema_at(5).unwrap();
+        original.pragma_update(None, "user_version", 5).unwrap();
+        original.pragma_update(None, "application_id", PRODUCT_ID).unwrap();
+        add_class(&original, "Before restore");
+        let mut point = Connection::open(storage.point()).unwrap();
+        copy_database(&original, &mut point).unwrap();
+        drop(point);
+        write_atomic(&storage.marker(), b"pending\n").unwrap();
+
+        let (recovered, blocked) = storage.open().unwrap();
+        assert!(!blocked && !storage.marker().exists());
+        assert_eq!(version(&recovered).unwrap(), 6);
+        assert_eq!(class_name(&recovered), "Before restore");
+        assert_eq!(counts(&recovered).unwrap().exam_arrangements, 0);
+        assert_eq!(version(&open_readonly(&storage.point()).unwrap()).unwrap(), 5);
+    }
+
+    #[test]
+    fn version_six_backup_round_trip_preserves_hand_edits_and_rejects_corrupt_assignments() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::new(directory.path().into()).unwrap();
+        let (live, _) = storage.open().unwrap();
+        live.execute_batch(r#"
+            INSERT INTO exam_arrangement(id,name,confirmed,strategy,fill_mode,numbering_mode,source_class_ids)
+            VALUES(1,'Exam',1,'spread_class','sequential','snake_column','[1,2]');
+            INSERT INTO exam_arrangement_candidate(id,arrangement_id,student_id,class_id,class_name,student_no,student_name,exam_no)
+            VALUES(1,1,11,1,'Class A','007','Candidate A','E0001'),
+                  (2,1,21,2,'Class B','007','Candidate B','E0002');
+            INSERT INTO exam_arrangement_room(id,arrangement_id,room_order,room_code,room_name,rows,columns,podium,layout_json)
+            VALUES(1,1,1,'01','Room A',1,2,'left','[{"row":1,"column":1,"kind":"seat","disabled":true},{"row":1,"column":2,"kind":"seat","disabled":false}]'),
+                  (2,1,2,'02','Room B',1,1,'right','[{"row":1,"column":1,"kind":"seat","disabled":false}]');
+            INSERT INTO exam_arrangement_seat VALUES(1,1,2,1,2,1),(1,2,1,1,1,0);
+        "#).unwrap();
+        let backup = directory.path().join("v6.classmatehub-backup");
+        write_backup(&live, &backup).unwrap();
+        live.execute("DELETE FROM exam_arrangement", []).unwrap();
+        let db = Database(Mutex::new(live), Default::default());
+        let corrupt_path = directory.path().join("corrupt-v6.classmatehub-backup");
+        let mut corrupt = Connection::open(&corrupt_path).unwrap();
+        copy_database(&open_readonly(&backup).unwrap(), &mut corrupt).unwrap();
+        for (sql, rollback) in [
+            ("UPDATE exam_arrangement_seat SET column_number=1 WHERE room_id=1",
+                "UPDATE exam_arrangement_seat SET column_number=2 WHERE room_id=1"),
+            ("UPDATE exam_arrangement_candidate SET excluded=1 WHERE id=2",
+                "UPDATE exam_arrangement_candidate SET excluded=0 WHERE id=2"),
+            ("UPDATE exam_arrangement_candidate SET exam_no='' WHERE id=2",
+                "UPDATE exam_arrangement_candidate SET exam_no='E0002' WHERE id=2"),
+            ("DELETE FROM exam_arrangement_seat WHERE room_id=1",
+                "INSERT INTO exam_arrangement_seat VALUES(1,1,2,1,2,1)"),
+            ("UPDATE exam_arrangement SET source_class_ids='[]' WHERE id=1",
+                "UPDATE exam_arrangement SET source_class_ids='[1,2]' WHERE id=1"),
+            ("UPDATE exam_arrangement_room SET room_order=9007199254740993 WHERE id=1",
+                "UPDATE exam_arrangement_room SET room_order=1 WHERE id=1"),
+        ] {
+            corrupt.execute(sql, []).unwrap();
+            let failure = storage.inspect(&db, &corrupt_path).err().unwrap();
+            assert!(failure.contains("不完整或违反约束"));
+            assert_eq!(counts(&db.connection().unwrap()).unwrap().exam_arrangements, 0);
+            corrupt.execute(rollback, []).unwrap();
+        }
+        let summary = storage.inspect(&db, &backup).unwrap();
+        assert_eq!((summary.version, summary.current.exam_arrangements, summary.incoming.exam_arrangements), (6, 0, 1));
+        assert_eq!(storage.restore(&db, &summary.token).unwrap().status, "restored");
+        let live = db.connection().unwrap();
+        assert_eq!(live.query_row("SELECT room_id,column_number,locked FROM exam_arrangement_seat WHERE candidate_id=2", [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?))).unwrap(), (1, 2, true));
+    }
+
+    #[test]
+    fn deleting_a_restored_draft_preserves_its_neighbor_with_a_large_id() {
+        use crate::ipc_tests::call;
+        use serde_json::json;
+        use std::sync::atomic::AtomicBool;
+        use tauri::{test::{mock_builder, mock_context, noop_assets}, WebviewWindowBuilder};
+
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::new(directory.path().into()).unwrap();
+        let (live, blocked) = storage.open().unwrap();
+        let db = Database(Mutex::new(live), AtomicBool::new(blocked));
+        let backup = directory.path().join("adjacent-ids.classmatehub-backup");
+        let mut incoming = Connection::open(&backup).unwrap();
+        database::initialize(&mut incoming).unwrap();
+        incoming.pragma_update(None, "application_id", PRODUCT_ID).unwrap();
+        incoming.execute_batch(r#"
+            INSERT INTO exam_arrangement(id,name,strategy,fill_mode,numbering_mode,source_class_ids)
+            VALUES(9007199254740992,'Draft A','random','sequential','row_major','[1]'),
+                  (9007199254740993,'Draft B','random','sequential','row_major','[1]');
+            INSERT INTO exam_arrangement_candidate(id,arrangement_id,student_id,class_id,class_name,student_no,student_name)
+            VALUES(1,9007199254740992,11,1,'Class','001','Candidate A'),
+                  (2,9007199254740993,12,1,'Class','002','Candidate B');
+            INSERT INTO exam_arrangement_room(id,arrangement_id,room_order,room_code,room_name,rows,columns,podium,layout_json)
+            VALUES(1,9007199254740992,1,'01','Room A',1,1,'front','[{"row":1,"column":1,"kind":"seat","disabled":false}]'),
+                  (2,9007199254740993,1,'01','Room B',1,1,'front','[{"row":1,"column":1,"kind":"seat","disabled":false}]');
+            INSERT INTO exam_arrangement_seat VALUES(9007199254740992,1,1,1,1,1),(9007199254740993,2,2,1,1,0);
+        "#).unwrap();
+        drop(incoming);
+        let staged = storage.inspect(&db, &backup).unwrap();
+        let app = crate::with_commands(mock_builder()
+            .manage(db)
+            .manage(storage)
+            .manage(crate::app_lock::AppLock::load(directory.path().into())))
+            .build(mock_context(noop_assets())).unwrap();
+        let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        assert_eq!(call(&window, "apply_backup", json!({"token":staged.token})).unwrap()["status"], "restored");
+
+        let list_args = json!({"expectedDbGeneration":2});
+        let list = call(&window, "list_exam_arrangements", list_args.clone()).unwrap();
+        let plans = list.as_array().unwrap();
+        let first = plans.iter().find(|plan| plan["name"] == "Draft A").unwrap();
+        let second = plans.iter().find(|plan| plan["name"] == "Draft B").unwrap();
+        assert_eq!(first["id"], "9007199254740992");
+        assert_eq!(second["id"], "9007199254740993");
+        assert_eq!(first["revision"], second["revision"]);
+        let first_args = json!({"id":first["id"],"expectedDbGeneration":2});
+        let before = call(&window, "get_exam_arrangement", first_args.clone()).unwrap();
+        assert_eq!(before["assignments"][0]["locked"], true);
+        let opened = call(&window, "get_exam_arrangement", json!({"id":second["id"],"expectedDbGeneration":2})).unwrap();
+        assert_eq!(opened["name"], "Draft B");
+        assert_eq!(opened["id"], second["id"]);
+        assert!(call(&window, "delete_exam_arrangement", json!({
+            "id":9007199254740992_i64,"expectedRevision":second["revision"],"expectedDbGeneration":2
+        })).is_err());
+        call(&window, "delete_exam_arrangement", json!({
+            "id":second["id"],"expectedRevision":second["revision"],"expectedDbGeneration":2
+        })).unwrap();
+        assert_eq!(call(&window, "list_exam_arrangements", list_args).unwrap(), json!([first]));
+        assert_eq!(call(&window, "get_exam_arrangement", first_args).unwrap(), before);
+    }
+
+    #[test]
     fn restores_the_same_snapshot_and_still_revokes_import_sessions() {
         let directory = tempfile::tempdir().unwrap();
         let storage = Storage::new(directory.path().into()).unwrap();
@@ -558,7 +719,9 @@ mod tests {
         let bytes = crate::spreadsheet::student_template().unwrap();
         let token = crate::import_session::stage_fixture(&sessions, 1, bytes);
         assert!(!token.is_empty());
-        assert_eq!(storage.restore_with_sessions(&database, &backup.token, Some(&sessions), None).unwrap().status, "restored");
+        let epoch = crate::DatabaseEpoch::default();
+        assert_eq!(storage.restore_with_sessions(&database, &backup.token, Some(&sessions), None, Some(&epoch)).unwrap().status, "restored");
+        assert_eq!(epoch.current(), 2);
         assert!(!sessions.has_fixture(&token));
     }
 
@@ -643,6 +806,7 @@ mod tests {
                 &token,
                 Some(&sessions_thread),
                 Some(&lock_state),
+                None,
             )
         });
         entered.wait();
@@ -777,13 +941,15 @@ mod tests {
             1,
             crate::spreadsheet::student_template().unwrap(),
         );
+        let rollback_epoch = crate::DatabaseEpoch::default();
         let outcome = storage
             .restore_file(&db, &incoming_file, || {
                 assert_eq!(class_name(&storage.verify_live().unwrap()), "备份中的班级");
                 Err("模拟提交后的校验失败".into())
-            }, Some(&rollback_sessions), None)
+            }, Some(&rollback_sessions), None, Some(&rollback_epoch))
             .unwrap();
         assert_eq!(outcome.status, "rolled_back");
+        assert_eq!(rollback_epoch.current(), 2);
         assert!(!rollback_sessions.has_fixture(&rollback_token));
         assert_eq!(class_name(&db.connection().unwrap()), "恢复前班级");
         assert!(!storage.marker().exists());

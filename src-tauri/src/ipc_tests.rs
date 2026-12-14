@@ -7,7 +7,7 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder,
 };
 
-fn call(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
+pub(crate) fn call(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(window, InvokeRequest {
         cmd: command.into(),
         callback: CallbackFn(0),
@@ -699,4 +699,141 @@ fn group_inputs_read_only_active_classroom_relationships_and_export_uses_locked_
     call(&window, "unlock_app", json!({"password":"fixture-password"})).unwrap();
     plan_export::persist_locked_bytes(app.handle(), &file, &workbook).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), workbook);
+}
+#[test]
+fn exam_room_ipc_is_fail_closed_and_drafts_round_trip_after_unlock() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    database::initialize(&mut db).unwrap();
+    db.execute_batch("INSERT INTO seat_class(id,name,school_stage,grade,term) VALUES(1,'Class A','','','');
+        INSERT INTO seat_student(id,class_id,student_no,name) VALUES(1,1,'001','Candidate');
+        INSERT INTO seat_classroom(id,class_id,name,rows,columns,podium) VALUES(1,1,'Room',1,2,'left');
+        INSERT INTO seat_position(class_id,classroom_id,row_number,column_number,kind) VALUES(1,1,1,1,'seat');").unwrap();
+    let plan = json!({
+        "name":"Exam", "note":"", "strategy":"spread_class", "fill_mode":"sequential",
+        "numbering_mode":"snake_column", "exam_no_prefix":"E", "next_exam_no":1, "seed":"42", "source_class_ids":[1],
+        "candidates":[{"id":-1,"student_id":1,"class_id":1,"class_name":"Class A","student_no":"001",
+            "student_name":"Candidate","excluded":false,"exam_no":""}],
+        "rooms":[{"id":-1,"room_order":1,"room_code":"01","room_name":"Room","source_class_id":1,
+            "source_classroom_id":1,"source_classroom_name":"Room","rows":1,"columns":2,"podium":"left",
+            "positions":[{"row":1,"column":1,"kind":"seat","disabled":false}]}], "assignments":[]
+    });
+    let calls = [
+        ("list_exam_room_sources", json!({})),
+        ("list_exam_arrangements", json!({"expectedDbGeneration":1})),
+        ("get_exam_arrangement", json!({"id":"1","expectedDbGeneration":1})),
+        ("save_exam_arrangement", json!({"arrangement":plan,"expectedRevision":null,"expectedDbGeneration":1,"confirm":false})),
+        ("duplicate_exam_arrangement", json!({"id":"1","newName":"Revision","expectedDbGeneration":1})),
+        ("delete_exam_arrangement", json!({"id":"1","expectedRevision":1,"expectedDbGeneration":1})),
+        ("generate_exam_arrangement", json!({"arrangement":plan})),
+        ("validate_exam_arrangement", json!({"arrangement":plan})),
+        ("export_exam_workbook", json!({"arrangementId":"1","includeNamesOnDeskLabels":false,"expectedDbGeneration":1,"locale":"en"})),
+        ("export_exam_class_roster", json!({"arrangementId":"1","classId":1,"expectedDbGeneration":1,"locale":"en"})),
+        ("export_exam_room_image", json!({"bytes":[],"extension":"png","roomCode":"01","expectedDbGeneration":1,"locale":"en"})),
+    ];
+    let missing = with_commands(mock_builder()).build(mock_context(noop_assets())).unwrap();
+    let missing_window = WebviewWindowBuilder::new(&missing, "main", Default::default()).build().unwrap();
+    for (command, params) in &calls {
+        assert_eq!(call(&missing_window, command, params.clone()).unwrap_err(), "应用锁暂不可用", "{command}");
+    }
+    let app = with_commands(mock_builder().manage(Database(Mutex::new(db), Default::default()))
+        .manage(app_lock::AppLock::load(temporary.path().into())))
+        .build(mock_context(noop_assets())).unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    call(&window, "setup_app_lock", json!({"password":"fixture-password"})).unwrap();
+    call(&window, "lock_app", json!({})).unwrap();
+    for (command, params) in &calls {
+        assert_eq!(call(&window, command, params.clone()).unwrap_err(), app_lock::LOCKED, "{command}");
+    }
+    let export_dir = tempfile::tempdir().unwrap();
+    let output = export_dir.path().join("exam.pdf");
+    let bytes = b"%PDF-fixture";
+    assert_eq!(plan_export::persist_locked_bytes(app.handle(), &output, bytes).unwrap_err(), app_lock::LOCKED);
+    assert_eq!(std::fs::read_dir(export_dir.path()).unwrap().count(), 0);
+
+    call(&window, "unlock_app", json!({"password":"fixture-password"})).unwrap();
+    assert_eq!(call(&window, calls[0].0, calls[0].1.clone()).unwrap()["classes"][0]["students"][0]["student_no"], "001");
+    assert_eq!(call(&window, calls[1].0, calls[1].1.clone()).unwrap(), json!([]));
+    let generated = call(&window, calls[6].0, calls[6].1.clone()).unwrap();
+    assert_eq!(generated["evaluation"]["assigned_count"], 1);
+    assert_eq!(call(&window, calls[7].0, json!({"arrangement":generated})).unwrap()["capacity"], 1);
+    assert!(call(&window, calls[3].0, json!({"arrangement":generated,"confirm":true})).is_err());
+    let saved = call(&window, calls[3].0, json!({"arrangement":generated,"expectedDbGeneration":1,"confirm":true})).unwrap();
+    assert_eq!(saved["confirmed"], true);
+    assert_eq!(saved["candidates"][0]["exam_no"], "E0001");
+    assert_eq!(call(&window, calls[2].0, json!({"id":saved["id"],"expectedDbGeneration":1})).unwrap(), saved);
+    let duplicate = call(&window, calls[4].0, json!({"id":saved["id"],"newName":"Revision","expectedDbGeneration":1})).unwrap();
+    assert_eq!(duplicate["confirmed"], false);
+    assert!(call(&window, calls[5].0, json!({"id":duplicate["id"],"expectedRevision":0,"expectedDbGeneration":1})).is_err());
+    call(&window, calls[5].0, json!({"id":duplicate["id"],"expectedRevision":1,"expectedDbGeneration":1})).unwrap();
+    assert_eq!(call(&window, calls[1].0, calls[1].1.clone()).unwrap().as_array().unwrap().len(), 1);
+    assert!(call(&window, calls[8].0, json!({"arrangementId":"999","includeNamesOnDeskLabels":false,"expectedDbGeneration":1})).is_err());
+    assert!(call(&window, calls[9].0, json!({"arrangementId":saved["id"],"classId":999,"expectedDbGeneration":1})).is_err());
+    assert_eq!(call(&window, calls[10].0, calls[10].1.clone()).unwrap_err(), "考场打印文件格式无效");
+    plan_export::persist_locked_bytes(app.handle(), &output, bytes).unwrap();
+    assert_eq!(std::fs::read(output).unwrap(), bytes);
+
+    // Simulate a database restore bumping DatabaseEpoch when both databases share the same arrangement ID and revision.
+    let stale_generation = saved["db_generation"].as_u64().unwrap();
+    let draft_v1 = call(&window, calls[4].0, json!({
+        "id": saved["id"],
+        "newName": "Before Restore Draft",
+        "expectedDbGeneration": stale_generation
+    })).unwrap();
+    assert_eq!(draft_v1["revision"], 1);
+    let generation = app.state::<DatabaseEpoch>().bump();
+    for (command, params) in [&calls[1], &calls[2], &calls[4], &calls[8], &calls[9]] {
+        assert_eq!(call(&window, command, params.clone()).unwrap_err(), DB_RESTORED, "{command}");
+    }
+    assert_eq!(call(&window, calls[10].0, json!({
+        "bytes":bytes, "extension":"pdf", "roomCode":"01", "expectedDbGeneration": stale_generation
+    })).unwrap_err(), DB_RESTORED);
+    let mut updated_same_id = draft_v1.clone();
+    updated_same_id["name"] = json!("Stale Overwrite Attempt");
+    assert_eq!(
+        call(&window, calls[3].0, json!({
+            "arrangement": updated_same_id,
+            "expectedRevision": 1,
+            "expectedDbGeneration": stale_generation,
+            "confirm": false
+        })).unwrap_err(),
+        DB_RESTORED
+    );
+    let mut stale_new = generated.clone();
+    stale_new["id"] = json!(null);
+    stale_new["name"] = json!("Stale New Draft");
+    assert_eq!(
+        call(&window, calls[3].0, json!({
+            "arrangement": stale_new,
+            "expectedRevision": null,
+            "expectedDbGeneration": stale_generation,
+            "confirm": false
+        })).unwrap_err(),
+        DB_RESTORED
+    );
+    assert_eq!(
+        call(&window, calls[5].0, json!({
+            "id": draft_v1["id"],
+            "expectedRevision": 1,
+            "expectedDbGeneration": stale_generation
+        })).unwrap_err(),
+        DB_RESTORED
+    );
+    let stale_export_dir = tempfile::tempdir().unwrap();
+    let stale_export = stale_export_dir.path().join("stale.pdf");
+    assert_eq!(
+        plan_export::persist_locked_bytes_for_epoch(
+            app.handle(),
+            &stale_export,
+            bytes,
+            Some(stale_generation),
+        )
+        .unwrap_err(),
+        DB_RESTORED
+    );
+    assert_eq!(std::fs::read_dir(stale_export_dir.path()).unwrap().count(), 0);
+    assert_eq!(
+        call(&window, calls[2].0, json!({"id": draft_v1["id"],"expectedDbGeneration":generation})).unwrap()["name"],
+        "Before Restore Draft"
+    );
 }

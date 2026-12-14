@@ -46,6 +46,13 @@ mod tests {
             "选择 Excel 文件",
             "另存为课堂分组表",
             "课堂分组.xlsx",
+            "另存为考场文件",
+            "考场平面图",
+            "总考生分配表",
+            "监考点名表",
+            "考场门贴",
+            "考场桌贴",
+            "单班考生通知表",
         ] {
             assert_eq!(dialog_text(None, source), source);
             for locale in ["en", "zh-Hant", "ja", "ko"] {

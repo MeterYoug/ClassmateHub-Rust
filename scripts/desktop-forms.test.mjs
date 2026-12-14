@@ -8,7 +8,7 @@ import { compileScript, compileTemplate, parse } from 'vue/compiler-sfc'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import { renderPlan } from '../src/planExport.js'
+import { renderExamRoom, renderPlan } from '../src/planExport.js'
 import { elementLocale, languages, locale, localizeMessage, setLocale, t as translate } from '../src/i18n.js'
 import { subjectLabel } from '../src/classOptions.js'
 
@@ -43,6 +43,8 @@ const { default: ClassroomView } = await import('../src/ClassroomMode.vue?render
 const { default: ReviewView } = await import('../src/ScoreReview.vue?render')
 const { default: ImportAssistant } = await import('../src/ExcelImportAssistant.vue')
 const { default: ClassroomGroups } = await import('../src/ClassroomGroups.vue')
+const { default: ExamRooms } = await import('../src/ExamRooms.vue')
+const { default: ExamRoomsView } = await import('../src/ExamRooms.vue?render')
 const { default: GroupProjectionView } = await import('../src/GroupProjection.vue?render')
 const { default: AppView } = await import('../src/App.vue?render')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
@@ -1994,5 +1996,410 @@ test('classroom and review controls, placeholders, and backend errors are locali
     assert.equal(localizeMessage(words[3][0]), words[3][index])
     assert.match(translate('两场考试满分不同（{0} → {1}）', 100, 150), /100 → 150/)
     assert.doesNotMatch(translate('进步 {0} · 退步 {1} · 持平 {2}', 1, 2, 3), /\{\d+\}/)
+  }
+})
+const examPositions = Array.from({ length: 4 }, (_, i) => ({
+  row: Math.floor(i / 2) + 1, column: i % 2 + 1, kind: 'seat', disabled: false,
+}))
+const examSources = {
+  db_generation: 7,
+  classes: [
+    { id: 1, name: '合成班甲', students: [{ id: 11, class_id: 1, class_name: '合成班甲', student_no: '001', name: '同名考生' }] },
+    { id: 2, name: '合成班乙', students: [{ id: 21, class_id: 2, class_name: '合成班乙', student_no: '001', name: '同名考生' }] },
+  ],
+  classrooms: [{ classroom_id: 10, class_id: 1, class_name: '合成班甲', name: '考场模板',
+    rows: 2, columns: 2, podium: 'left', seat_count: 4, positions: examPositions }],
+}
+
+function examStats(plan) {
+  const active = plan.candidates.filter(candidate => !candidate.excluded)
+  const rooms = plan.rooms.map(room => {
+    const seats = room.positions.filter(p => p.kind === 'seat' && !p.disabled)
+      .sort((a, b) => plan.numbering_mode === 'row_major' ? a.row - b.row || a.column - b.column
+        : a.column - b.column || (a.column % 2 ? a.row - b.row : b.row - a.row))
+      .map(({ row, column }, i) => ({ row, column, seat_no: String(i + 1).padStart(2, '0') }))
+    return { room_id: room.id, assigned_count: plan.assignments.filter(a => a.room_id === room.id).length,
+      capacity: seats.length, conflict_count: 0, seats }
+  })
+  return { candidate_count: active.length, excluded_count: plan.candidates.length - active.length,
+    assigned_count: plan.assignments.length, capacity: rooms.reduce((total, room) => total + room.capacity, 0),
+    unassigned_candidate_ids: active.filter(c => !plan.assignments.some(a => a.candidate_id === c.id)).map(c => c.id),
+    rooms, conflicts: [] }
+}
+
+function examDetail() {
+  const data = {
+    id: '10', name: '合成考场方案', note: '', confirmed: false, revision: 1,
+    strategy: 'spread_class', fill_mode: 'sequential', numbering_mode: 'snake_column',
+    exam_no_prefix: 'E', next_exam_no: 3, seed: '42', source_class_ids: [1, 2],
+    candidates: examSources.classes.map(({ students: [student] }, i) => ({
+      id: i + 5, student_id: student.id, class_id: student.class_id, student_no: student.student_no,
+      class_name: student.class_name, student_name: student.name, excluded: false, exam_no: `E000${i + 1}`,
+    })),
+    rooms: [1, 2].map(id => ({
+      id, room_order: id, room_code: `0${id}`, room_name: '考场模板', rows: 2, columns: 2, podium: 'left',
+      positions: examPositions,
+    })),
+    assignments: [
+      { candidate_id: 5, room_id: 1, row: 1, column: 1, locked: false },
+      { candidate_id: 6, room_id: 2, row: 1, column: 1, locked: false },
+    ],
+  }
+  return JSON.parse(JSON.stringify({ ...data, evaluation: examStats(data) }))
+}
+
+test('exam navigation is cross-class and the editor guards discarded changes', async t => {
+  const app = await mount(t, App, {}, () => [])
+  assert.equal(app.showGlobalClassPicker.value, true)
+  await app.navigate('examRooms')
+  assert.equal(app.page.value, 'examRooms')
+  assert.equal(app.showGlobalClassPicker.value, false)
+  await app.handleRecoveryChanged()
+  assert.equal(app.recoveryVersion.value, 1)
+
+  let discard = false
+  const confirmation = t.mock.method(ElMessageBox, 'confirm', async () => {
+    if (!discard) throw 'cancel'
+  })
+  const state = await mount(t, ExamRooms, { recoveryVersion: 1 }, command =>
+    command === 'list_exam_room_sources' ? examSources : [])
+  state.newPlan()
+  state.draft.value.name = '未保存考场'
+  await state.returnToList()
+  assert.equal(state.draft.value.name, '未保存考场')
+  discard = true
+  await state.returnToList()
+  assert.equal(state.draft.value, null)
+  assert.equal(confirmation.mock.callCount(), 2)
+})
+
+test('exam workbench keeps duplicate student numbers distinct and edits cloned templates independently', async t => {
+  const calls = []
+  const state = await mount(t, ExamRooms, { recoveryVersion: 0 }, (command, args) => {
+    calls.push(command)
+    if (command === 'list_exam_room_sources') return examSources
+    if (command === 'list_exam_arrangements') return []
+    if (command === 'validate_exam_arrangement') return examStats(args.arrangement)
+    assert.fail(command)
+  })
+  state.newPlan()
+  await state.setClasses([1, 2])
+  assert.equal(state.evaluation.value.candidate_count, 2)
+  assert.deepEqual(state.draft.value.candidates.map(c => [c.student_id, c.student_no, c.student_name]), [
+    [11, '001', '同名考生'], [21, '001', '同名考生'],
+  ])
+  const [a, b] = state.draft.value.candidates
+  await state.toggleExcluded(a.id)
+  assert.deepEqual(state.evaluation.value.unassigned_candidate_ids, [b.id])
+  await state.toggleExcluded(a.id)
+  state.classroomId.value = 10
+  await state.addRoom()
+  await state.addRoom()
+  assert.equal(state.draft.value.rooms.length, 2)
+  state.sealing.value = true
+  await state.clickSeat(state.slotsByKey.value.get('1:1'))
+  assert.equal(state.currentStats.value.capacity, 3)
+  assert.equal(state.draft.value.rooms[0].positions[0].disabled, false)
+  assert.equal(examSources.classrooms[0].positions[0].disabled, false)
+  await state.setOption('numbering_mode', 'row_major')
+  assert.equal(state.slotsByKey.value.get('1:2').seat_no, '01')
+  state.undo()
+  assert.equal(state.draft.value.numbering_mode, 'snake_column')
+  assert.equal(calls.filter(command => command === 'validate_exam_arrangement').length, 7)
+})
+
+test('exam draft deletion sends the exact ID of the draft shown in the confirmation', async t => {
+  const first = { id: '9007199254740992', name: '草稿甲', revision: 1 }
+  const second = { id: '9007199254740993', name: '草稿乙', revision: 1 }
+  let plans = [first, second]
+  const confirm = t.mock.method(ElMessageBox, 'confirm', async () => {})
+  const deleteCalls = []
+  const state = await mount(t, ExamRooms, { recoveryVersion: 0 }, (command, args) => {
+    if (command === 'list_exam_room_sources') return examSources
+    if (command === 'list_exam_arrangements') return plans
+    if (command === 'delete_exam_arrangement') {
+      deleteCalls.push(args)
+      plans = plans.filter(plan => plan.id !== args.id)
+      return
+    }
+    assert.fail(command)
+  })
+  await state.remove(state.list.value[1])
+  assert.equal(confirm.mock.callCount(), 1)
+  assert.equal(confirm.mock.calls[0].arguments[0], '删除草稿「草稿乙」？')
+  assert.deepEqual(deleteCalls, [{ id: second.id, expectedRevision: 1, expectedDbGeneration: 7 }])
+  assert.deepEqual(state.list.value, [first])
+})
+
+test('exam workbench swaps and moves across rooms, blocks locked assignments, and undoes the last move', async t => {
+  const validation = []
+  const state = await mount(t, ExamRooms, { recoveryVersion: 0 }, (command, args) => {
+    if (command === 'list_exam_room_sources') return examSources
+    if (command === 'list_exam_arrangements') return []
+    if (command === 'get_exam_arrangement') return examDetail()
+    if (command === 'validate_exam_arrangement') {
+      validation.push(args)
+      return examStats(args.arrangement)
+    }
+    assert.fail(command)
+  })
+  await state.openPlan('10')
+  assert.equal(state.dirty.value, false)
+  const seat = coordinate => state.slotsByKey.value.get(coordinate)
+  const placements = () => state.draft.value.assignments.map(a => [a.candidate_id, a.room_id, a.row, a.column])
+  await state.clickSeat(seat('1:1'))
+  await state.toggleLock()
+  await state.clickSeat(seat('2:1'))
+  assert.match(state.error.value, /01.*01/)
+  assert.equal(validation.length, 1)
+  assert.equal(state.selectedLocked.value, true)
+  await state.toggleLock()
+  await state.clickSeat(seat('2:1'))
+  assert.deepEqual(placements(), [[5, 1, 2, 1], [6, 2, 1, 1]])
+
+  await state.clickSeat(seat('2:1'))
+  state.roomId.value = 2
+  await state.clickSeat(seat('1:1'))
+  assert.deepEqual(placements(), [[5, 2, 1, 1], [6, 1, 2, 1]])
+  await state.clickSeat(seat('1:1'))
+  state.roomId.value = 1
+  await state.clickSeat(seat('1:2'))
+  assert.deepEqual(placements(), [[5, 1, 1, 2], [6, 1, 2, 1]])
+  assert.equal(state.currentStats.value.assigned_count, 2)
+  assert.equal(state.statsById.value.get(2).assigned_count, 0)
+  assert.deepEqual(state.draft.value.candidates.map(c => c.exam_no), ['E0001', 'E0002'])
+  state.undo()
+  assert.deepEqual(placements(), [[5, 2, 1, 1], [6, 1, 2, 1]])
+  assert.equal(state.previous.value, null)
+  assert.equal(state.dirty.value, true)
+
+  state.roomId.value = 1
+  await state.clickSeat(seat('2:1'))
+  await state.toggleLock()
+  state.sealing.value = true
+  await state.clickSeat(seat('2:1'))
+  assert.match(state.error.value, /解锁考场 01 的座位 02/)
+  assert.equal(seat('2:1').disabled, false)
+  assert.ok(validation.every(item => Array.isArray(item.previousAssignments)))
+})
+
+test('exam generation keeps the database generation from loaded sources and enforces the room limit', async t => {
+  const calls = []
+  const state = await mount(t, ExamRooms, { recoveryVersion: 0 }, (command, args) => {
+    calls.push([command, args])
+    if (command === 'list_exam_room_sources') return examSources
+    if (command === 'list_exam_arrangements') return []
+    if (command === 'get_exam_arrangement') return { ...examDetail(), db_generation: 7 }
+    if (command === 'generate_exam_arrangement') return { ...examDetail(), db_generation: 0 }
+    if (command === 'save_exam_arrangement') return { ...examDetail(), db_generation: 7, revision: 2 }
+    assert.fail(command)
+  })
+  t.mock.method(ElMessage, 'success', () => {})
+  await state.openPlan('10')
+  await state.generate()
+  await state.save()
+  for (const command of ['list_exam_arrangements', 'get_exam_arrangement', 'save_exam_arrangement']) {
+    assert.equal(calls.find(([name]) => name === command)?.[1].expectedDbGeneration, 7, command)
+  }
+  state.classroomId.value = 10
+  state.draft.value.rooms[1].room_order = 10_000
+  await state.addRoom()
+  assert.equal(state.draft.value.rooms.length, 2)
+  assert.equal(state.error.value, '考场数量或顺序超出上限')
+})
+
+test('exam fullscreen is concealed before native exit and a restore revokes pending plan and export responses', async t => {
+  const dom = createTestDom(t)
+  const hidden = ref(false)
+  const recoveryVersion = ref(0)
+  const nativeEnter = Promise.withResolvers()
+  const pendingOpen = Promise.withResolvers()
+  let lateOpen = false
+  let state
+  let exports = 0
+  mockIPC(command => {
+    if (command === 'list_exam_room_sources') return examSources
+    if (command === 'list_exam_arrangements') return []
+    if (command === 'get_exam_arrangement') return lateOpen ? pendingOpen.promise : examDetail()
+    if (command === 'export_exam_room_image') { exports++; return true }
+    assert.fail(command)
+  })
+  t.after(clearMocks)
+  const view = withTemplateState(ExamRoomsView, value => { state = value }, {
+    ElButton: 'button', ElInput: 'input', ElOption: 'option', ElSelect: 'select', ElTag: 'span',
+  })
+  dom.mount({ setup() {
+    provide('workspaceConcealed', hidden)
+    return () => h(view, { recoveryVersion: recoveryVersion.value })
+  } })
+  await setImmediate()
+  await state.openPlan('10')
+  const dialog = state.previewRoot.value
+  dialog.requestFullscreen = async () => {
+    await nativeEnter.promise
+    dom.setFullscreen(dialog)
+  }
+  const exits = []
+  dom.doc.exitFullscreen = async () => {
+    exits.push([dialog.style.display, dialog.props.inert])
+    dom.setFullscreen(null)
+  }
+  const entering = state.openPreview()
+  await nextTick()
+  assert.equal(dialog.props.role, 'dialog')
+  hidden.value = true
+  await nextTick()
+  assert.equal(dialog.style.display, 'none')
+  nativeEnter.resolve()
+  await entering
+  await setImmediate()
+  assert.equal(dom.doc.fullscreenElement, null)
+  assert.deepEqual(exits, [['none', true]])
+  assert.equal(state.preview.value, false)
+  hidden.value = false
+  await nextTick()
+
+  const pendingFonts = Promise.withResolvers()
+  installExamCanvas(t, dom.doc, pendingFonts.promise)
+  state.previous.value = { prior: true }
+  const pendingImage = state.exportImage('png')
+  recoveryVersion.value++
+  await nextTick()
+  assert.equal(state.draft.value, null)
+  assert.equal(state.previous.value, null)
+  assert.equal(state.selection.value, null)
+  pendingFonts.resolve()
+  await pendingImage
+  assert.equal(exports, 0)
+
+  await setImmediate()
+  lateOpen = true
+  const reopening = state.openPlan('10')
+  recoveryVersion.value++
+  await nextTick()
+  pendingOpen.resolve(examDetail())
+  await reopening
+  await setImmediate()
+  assert.equal(state.draft.value, null)
+  assert.equal(state.operation.value, '')
+})
+
+function installExamCanvas(t, doc = {}, fonts = Promise.resolve()) {
+  const pages = []
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/j///9/AAn7A/0FQ0XKAAAAAElFTkSuQmCC'
+  doc.fonts = { ready: fonts }
+  doc.createElement = () => {
+    const page = { text: [], fills: [], strokes: [] }
+    pages.push(page)
+    const context = {
+      scale() {},
+      measureText: value => ({ width: value.length * 5 }),
+      fillRect: () => page.fills.push(context.fillStyle),
+      strokeRect: () => page.strokes.push(context.strokeStyle),
+      fillText: (text, x, y) => page.text.push({ text, x, y }),
+    }
+    return {
+      getContext: () => context,
+      toBlob: callback => callback(new Blob([Buffer.from(pixel, 'base64')])),
+      toDataURL: () => 'data:image/png;base64,' + pixel,
+    }
+  }
+  globalThis.document = doc
+  t.after(() => { delete globalThis.document })
+  return pages
+}
+
+function examPrintLabels() {
+  return {
+    title: translate('考场平面图'), podium: translate('讲台'), coordinates: translate('排／列'),
+    page: translate('第 {0}／{1} 页'), seat: translate('座号'), empty: translate('空座'),
+    aisle: translate('过道'), unavailable: translate('不可用'), closed: translate('封座'),
+    imageTooLarge: translate('布局超出 PNG 尺寸限制，请使用 PDF 或 Excel'), pngFailed: translate('无法生成 PNG'),
+  }
+}
+
+test('printed exam seat numbers stay with seats across all podium directions and both views', async t => {
+  const pages = installExamCanvas(t)
+  t.after(() => setLocale('zh-Hans'))
+  const sheet = {
+    rows: 3, columns: 4, room_code: '01', room_name: 'Test',
+    cells: [
+      { row: 1, column: 1, seat_no: '01', kind: 'seat', name: 'Alpha', exam_no: 'E0001', class_name: 'Class A' },
+      { row: 3, column: 4, seat_no: '07', kind: 'seat', name: 'Beta', exam_no: 'E0002', class_name: 'Class B' },
+      { row: 1, column: 2, kind: 'aisle' },
+      { row: 1, column: 3, kind: 'seat', disabled: true },
+      { row: 2, column: 4, seat_no: '06', kind: 'seat' },
+    ],
+  }
+  for (const { id } of languages) {
+    setLocale(id)
+    const labels = examPrintLabels()
+    const at = (page, label) => page.text.find(item => item.text === label)
+    for (const podium of ['front', 'back', 'left', 'right']) {
+      for (const teacher of [false, true]) {
+        const png = await renderExamRoom({ ...sheet, podium, teacher }, 'png', labels)
+        assert.equal(Buffer.from(png).toString('ascii', 1, 4), 'PNG')
+        const page = pages.pop()
+        const a = at(page, 'Alpha')
+        const b = at(page, 'Beta')
+        const p = at(page, labels.podium)
+        assert.equal(a.x, at(page, `${labels.seat} 01`).x)
+        assert.equal(b.x, at(page, `${labels.seat} 07`).x)
+        assert.equal(a.x < b.x, !teacher)
+        assert.equal(a.y < b.y, !teacher)
+        const axis = podium === 'front' || podium === 'back' ? 'y' : 'x'
+        const low = podium === 'front' || podium === 'left'
+        assert.equal(p[axis] < Math.min(a[axis], b[axis]), low !== teacher, `${id}: ${podium}, ${teacher}`)
+        assert.ok(at(page, labels.aisle) && at(page, labels.closed) && at(page, labels.empty))
+        assert.ok(page.fills.every(color => color === '#ffffff') && page.strokes.every(color => color === '#000'))
+      }
+    }
+  }
+})
+
+test('a 50 by 50 exam chart prints readable A4 tiles with coordinates and rejects oversized PNG', async t => {
+  const pages = installExamCanvas(t)
+  const labels = examPrintLabels()
+  const sheet = {
+    rows: 50, columns: 50, podium: 'right', teacher: false, room_code: '01', room_name: 'Large room',
+    cells: [
+      { row: 1, column: 1, kind: 'seat', seat_no: '01', name: 'First student', exam_no: 'E0001', class_name: 'A' },
+      { row: 50, column: 50, kind: 'seat', seat_no: '2451', name: 'Last student', exam_no: 'E0002', class_name: 'B' },
+    ],
+  }
+  const bytes = await renderExamRoom(sheet, 'pdf', labels)
+  const pdf = Buffer.from(bytes).toString('latin1')
+  assert.ok(pdf.startsWith('%PDF-'))
+  assert.equal([...pdf.matchAll(/\/Type \/Page\b/g)].length, pages.length)
+  assert.equal(pages.length, 25)
+  for (const [index, page] of pages.entries()) {
+    const words = page.text.map(item => item.text)
+    assert.ok(words.includes(`${labels.title} · 01 · Large room`))
+    assert.ok(words.includes(labels.podium))
+    assert.ok(words.includes(translate('第 {0}／{1} 页', index + 1, pages.length)))
+  }
+  assert.ok(pages[0].text.some(item => item.text === 'First student'))
+  assert.ok(pages.at(-1).text.some(item => item.text === 'Last student'))
+  assert.equal(pages.at(-1).text.filter(item => item.text === '50').length, 2)
+  await assert.rejects(renderExamRoom({ ...sheet, columns: 400 }, 'png', labels), { message: labels.imageTooLarge })
+  const single = await renderExamRoom({ ...sheet, rows: 8, columns: 10 }, 'pdf', labels)
+  assert.equal([...Buffer.from(single).toString('latin1').matchAll(/\/Type \/Page\b/g)].length, 1)
+})
+
+test('all exam translation keys match across four dictionaries and cover the five UI languages', t => {
+  t.after(() => setLocale('zh-Hans'))
+  const messages = JSON.parse(readFileSync(new URL('../src/locales/messages.json', import.meta.url), 'utf8'))
+  const sources = ['../src/ExamRooms.vue', '../src-tauri/src/exam_rooms.rs']
+    .map(file => readFileSync(new URL(file, import.meta.url), 'utf8').split('#[cfg(test)]')[0])
+  const keys = [...new Set(sources.flatMap(source => [...source.matchAll(/(['"])([^'"\r\n]*\p{Script=Han}[^'"\r\n]*)\1/gu)]
+    .map(match => match[2]).filter(text => !text.includes('{}'))))]
+  keys.push('跨班选择考生，编排考场并打印座位表', '备份中有不完整或违反约束的考场方案')
+  for (const { id } of languages) {
+    setLocale(id)
+    if (id !== 'zh-Hans') {
+      assert.deepEqual(Object.keys(messages[id]).sort(), Object.keys(messages.en).sort())
+      for (const key of keys) assert.ok(messages[id][key], `${id}: ${key}`)
+    }
+    assert.equal(localizeMessage('参考 17 人、可用 12 座、缺 5 席'), translate('参考 {0} 人、可用 {1} 座、缺 {2} 席', 17, 12, 5))
   }
 })

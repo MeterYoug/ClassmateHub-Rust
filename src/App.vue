@@ -11,6 +11,7 @@ import {
   Grid,
   House,
   InfoFilled,
+  Tickets,
   Lock,
   UploadFilled,
   User,
@@ -19,6 +20,7 @@ import Management from './Management.vue'
 import Scores from './Scores.vue'
 import Seating from './Seating.vue'
 import ClassroomGroups from './ClassroomGroups.vue'
+import ExamRooms from './ExamRooms.vue'
 import DataTools from './DataTools.vue'
 import LockScreen from './LockScreen.vue'
 import SecurityLock from './SecurityLock.vue'
@@ -33,6 +35,7 @@ const openImport = ref(false)
 const dashboard = ref([])
 const classes = ref([])
 const groupDrafts = reactive(new Map())
+const recoveryVersion = ref(0)
 const selectedClassId = ref(null)
 const activePage = ref(null)
 const main = ref(null)
@@ -60,6 +63,7 @@ const pages = [
   { id: 'scores', label: '考试与成绩', icon: DataAnalysis },
   { id: 'seating', label: '智能排座', icon: Grid },
   { id: 'groups', label: '课堂分组', icon: User },
+  { id: 'examRooms', label: '考场编排', icon: Tickets },
   { id: 'backup', label: '备份与恢复', icon: UploadFilled },
   { id: 'ai', label: 'AI 设置', icon: Cpu },
   { id: 'security', label: '应用锁', icon: Lock },
@@ -95,6 +99,7 @@ const currentTopbar = computed(() => {
     scores: { title: '考试与成绩', subtitle: '支持原版 Excel 导入导出与等级同步' },
     seating: { title: '智能排座', subtitle: '本地规则引擎与可选 AI 排座，支持拖拽调座与快照历史' },
     groups: { title: '课堂分组', subtitle: '分组草稿仅在本次会话有效，可导出 Excel 或全屏投屏' },
+    examRooms: { title: '考场编排', subtitle: '跨班选择考生，编排考场并打印座位表' },
     backup: { title: '备份与恢复', subtitle: 'SQLite 一致性整库备份与中断回退保护' },
     ai: { title: 'AI 设置', subtitle: '可选联网排座配置，按次确认脱敏字段' },
     security: { title: '应用锁', subtitle: '' },
@@ -195,6 +200,7 @@ async function refreshGlobalData(preferClassId = null) {
 
 function handleRecoveryChanged() {
   groupDrafts.clear()
+  recoveryVersion.value += 1
   return refreshGlobalData()
 }
 
@@ -219,7 +225,7 @@ async function handleGlobalClassChange(nextId) {
 async function navigate(target, section = 'classes', importStudents = false) {
   if (target === page.value && (target !== 'management' || section === managementSection.value)) {
     if (importStudents) openImport.value = true
-    else if (target === 'seating') await activePage.value?.returnToList?.()
+    else if (target === 'seating' || target === 'examRooms') await activePage.value?.returnToList?.()
     return
   }
   if (navigationBlocked.value) return
@@ -307,6 +313,10 @@ onMounted(async () => {
     window.addEventListener('keydown', lockShortcut, { capture: true })
     const appWindow = getCurrentWindow()
     unlistenClose = await appWindow.onCloseRequested(async event => {
+      if (page.value === 'examRooms' && navigationBlocked.value && !workspaceConcealed.value) {
+        event.preventDefault()
+        return
+      }
       if (!workspaceReady.value || !activePage.value?.hasUnsavedChanges()) return
       event.preventDefault()
       if (appLock.value?.locked || lockPending.value) {
@@ -484,6 +494,11 @@ onBeforeUnmount(() => {
             :class-id="selectedClassId"
             :class-name="classes.find(item => item.id === selectedClassId)?.name"
             :drafts="groupDrafts"
+          />
+          <ExamRooms
+            v-else-if="page === 'examRooms'"
+            ref="activePage"
+            :recovery-version="recoveryVersion"
           />
           <SecurityLock
             v-else-if="page === 'security'"

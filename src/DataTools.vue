@@ -147,6 +147,7 @@ const summaryRows = computed(() => {
     ['students', '学生'],
     ['exams', '考试'],
     ['plans', '排座方案'],
+    ['exam_arrangements', '考场方案'],
   ]
   return labels.map(([field, label]) => ({
     label,
@@ -284,7 +285,7 @@ onBeforeUnmount(discardPreview)
 
 async function restore() {
   if (!summary.value) return
-  const ok = await confirmAction('恢复将覆盖当前电脑中的全部班级、学生、成绩和排座方案。应用会先保存恢复前快照，确定继续吗？', {
+  const ok = await confirmAction('恢复将覆盖当前电脑中的全部业务数据，包括考场编排。应用会先保存恢复前快照，确定继续吗？', {
     title: '危险操作：覆盖整库数据',
     confirmText: '确认覆盖恢复',
     cancelText: '取消',

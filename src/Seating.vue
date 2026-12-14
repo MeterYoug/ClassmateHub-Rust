@@ -39,6 +39,7 @@ import {
   Lock,
   MagicStick,
   Plus,
+  QuestionFilled,
   Refresh,
   Right,
   Search,
@@ -47,6 +48,7 @@ import {
 } from '@element-plus/icons-vue'
 import { renderPlan } from './planExport.js'
 import ClassroomMode from './ClassroomMode.vue'
+import WorkflowHelp from './WorkflowHelp.vue'
 import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
 
 const props = defineProps({
@@ -76,6 +78,7 @@ const busy = ref(false)
 const dirty = ref(false)
 const teacher = ref(false)
 const classroomOpen = ref(false)
+const helpOpen = ref(false)
 const showBadges = ref(['gender', 'vision', 'score', 'discipline'])
 const findQuery = ref('')
 const inspectorOpen = ref(true)
@@ -104,6 +107,19 @@ const aiRunning = ref(false)
 const autoFallback = ref(false)
 const aiProfiles = ref([])
 const aiProfileId = ref(null)
+
+const helpSteps = [
+  { title: '准备班级和教室', description: '在「基础资料」中录入或导入学生，并在「教室管理」保存有可用座位的教室布局。回到智能排座，在顶部选择要排座的班级。' },
+  { title: '新建方案', description: '点击「新建方案」，选择目标教室，按需指定成绩来源。点击「智能生成新方案」可按本地规则排座，点击「空白手动创建」可从空座位表开始。如选用「AI 排座」，请先核对待发送内容再确认。' },
+  { title: '检查并调整座位', description: '将学生拖到空座可移座，拖到另一名学生的座位可互换。也可从右侧「待入座学生」拖人到空座。选中座位可锁定或解锁，调错可撤销或重做。' },
+  { title: '保存或启用方案', description: '填写方案名称后可「保存草稿」继续编辑。检查座位和规则评分后点「确认启用」，方案会成为本班当前方案，原启用方案会自动归档。' },
+  { title: '生成轮换草稿', description: '打开本班当前启用的方案，点击「生成轮换草稿」。可补选同班同教室的历史方案，并选择是否保留锁座。生成后先核对换位统计，再确认启用。' },
+  { title: '导出座位表或投屏', description: '保存方案后切换学生视角或教师视角，点击「导出」选择 PNG、Excel 或 PDF。课堂上可点「课堂模式」全屏展示座位。' },
+]
+const helpTip = {
+  title: '新建方案按钮不可用？',
+  description: '先检查顶部是否已选择班级，以及该班是否有可用教室。若生成时提示座位不足，请增加可用座位或改选容量足够的教室。',
+}
 
 let dragFrom = null
 let dragStudent = null
@@ -829,6 +845,7 @@ function cellLabel(cell) {
 watch([() => props.classId, busy], () => {
   if (props.classId === loadedClassId) return
   classroomOpen.value = false
+  helpOpen.value = false
   if (!busy.value) void run(() => loadClass(false))
 })
 
@@ -850,7 +867,9 @@ onMounted(() =>
   <div class="seating-page">
     <div v-if="!classId" class="page-container">
       <div class="page-card">
-        <ElEmpty :description="t('请先在基础资料中创建班级，或在顶部选择一个班级')" />
+        <ElEmpty :description="t('请先在基础资料中创建班级，或在顶部选择一个班级')">
+          <ElButton :icon="QuestionFilled" aria-haspopup="dialog" @click="helpOpen = true">{{ t('帮助') }}</ElButton>
+        </ElEmpty>
       </div>
     </div>
 
@@ -887,6 +906,7 @@ onMounted(() =>
         </div>
 
         <div class="toolbar-right">
+          <ElButton :icon="QuestionFilled" aria-haspopup="dialog" @click="helpOpen = true">{{ t('帮助') }}</ElButton>
           <template v-if="plan">
             <ElButton :disabled="busy || !classroomProjection?.seatedStudents.length" @click="openClassroom">
               {{ t('课堂模式') }}
@@ -1561,6 +1581,7 @@ onMounted(() =>
         </div>
       </template>
     </ElDialog>
+    <WorkflowHelp v-model="helpOpen" title="智能排座帮助" :steps="helpSteps" :tip="helpTip" />
     <ClassroomMode
       v-if="classroomOpen && classroomProjection"
       :projection="classroomProjection"

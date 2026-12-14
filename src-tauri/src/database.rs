@@ -8,7 +8,8 @@ const SCORE_MIGRATION: &str = include_str!("../migrations/002_scores.sql");
 const PLAN_MIGRATION: &str = include_str!("../migrations/003_plans.sql");
 const SOURCE_MIGRATION: &str = include_str!("../migrations/004_plan_source.sql");
 const PARITY_MIGRATION: &str = include_str!("../migrations/005_business_parity.sql");
-const MIGRATIONS: [&str; 5] = [MIGRATION, SCORE_MIGRATION, PLAN_MIGRATION, SOURCE_MIGRATION, PARITY_MIGRATION];
+const EXAM_ROOM_MIGRATION: &str = include_str!("../migrations/006_exam_rooms.sql");
+const MIGRATIONS: [&str; 6] = [MIGRATION, SCORE_MIGRATION, PLAN_MIGRATION, SOURCE_MIGRATION, PARITY_MIGRATION, EXAM_ROOM_MIGRATION];
 pub const VERSION: i64 = MIGRATIONS.len() as i64;
 
 pub fn schema_at(version: i64) -> rusqlite::Result<Connection> {
@@ -20,24 +21,29 @@ pub fn schema_at(version: i64) -> rusqlite::Result<Connection> {
 }
 
 pub fn initialize(connection: &mut Connection) -> Result<(), String> {
+    initialize_with_migrations(connection, &MIGRATIONS)
+}
+
+fn initialize_with_migrations(connection: &mut Connection, migrations: &[&str]) -> Result<(), String> {
+    let supported = migrations.len() as i64;
     connection.pragma_update(None, "foreign_keys", true).map_err(error)?;
     connection.busy_timeout(std::time::Duration::from_secs(5)).map_err(error)?;
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(error)?;
-    if version > VERSION {
+    if version > supported {
         return Err("数据库版本高于当前应用版本，请使用较新版本打开".into());
     }
-    if version < VERSION {
+    if version < supported {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error)?;
         let current: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(error)?;
-        if current > VERSION {
+        if current > supported {
             return Err("数据库版本高于当前应用版本，请使用较新版本打开".into());
         }
-        if current < VERSION {
+        if current < supported {
             let index = usize::try_from(current).map_err(|_| "数据库版本无效")?;
-            for migration in &MIGRATIONS[index..] {
+            for migration in &migrations[index..] {
                 transaction.execute_batch(migration).map_err(error)?;
             }
-            transaction.pragma_update(None, "user_version", VERSION).map_err(error)?;
+            transaction.pragma_update(None, "user_version", supported).map_err(error)?;
         }
         transaction.commit().map_err(error)?;
     }
@@ -544,6 +550,20 @@ pub fn copy_class(connection: &mut Connection, options: CopyOptions) -> Result<i
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn version_six_adds_exam_tables_and_is_rejected_by_the_version_five_initializer() {
+        use super::*;
+        let mut db = schema_at(5).unwrap();
+        db.execute_batch("PRAGMA user_version=5;
+            INSERT INTO seat_class(id,name,school_stage,grade,term) VALUES(1,'Legacy','','','');").unwrap();
+        assert!(db.prepare("SELECT * FROM exam_arrangement").is_err());
+        initialize(&mut db).unwrap();
+        assert_eq!(db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 6);
+        assert_eq!(db.query_row("SELECT name FROM seat_class", [], |r| r.get::<_, String>(0)).unwrap(), "Legacy");
+        assert_eq!(db.query_row("SELECT count(*) FROM exam_arrangement", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert!(initialize_with_migrations(&mut db, &MIGRATIONS[..5]).unwrap_err().contains("数据库版本高于"));
+    }
+
     use super::*;
     use serde_json::json;
 

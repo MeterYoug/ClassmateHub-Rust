@@ -196,8 +196,24 @@ pub fn save_export<R: Runtime>(
     title: &str,
     filename: &str,
 ) -> Result<bool, String> {
+    save_export_for_epoch(window, bytes, extension, title, filename, None)
+}
+
+pub fn save_export_for_epoch<R: Runtime>(
+    window: &WebviewWindow<R>,
+    bytes: &[u8],
+    extension: &'static str,
+    title: &str,
+    filename: &str,
+    expected_epoch: Option<u64>,
+) -> Result<bool, String> {
     let app = window.app_handle();
     crate::app_lock::ensure_unlocked(app)?;
+    if let Some(expected) = expected_epoch {
+        app.try_state::<crate::DatabaseEpoch>()
+            .ok_or(crate::DB_RESTORED)?
+            .verify(expected)?;
+    }
     let chosen = rfd::FileDialog::new()
         .set_parent(window)
         .set_title(title)
@@ -215,18 +231,33 @@ pub fn save_export<R: Runtime>(
     {
         return Err(format!("请选择 .{extension} 文件名"));
     }
-    persist_locked_bytes(app, &path, bytes)?;
+    persist_locked_bytes_for_epoch(app, &path, bytes, expected_epoch)?;
     Ok(true)
 }
 
+#[cfg(test)]
 pub(crate) fn persist_locked_bytes<R: Runtime>(
     app: &AppHandle<R>,
     path: &Path,
     bytes: &[u8],
 ) -> Result<(), String> {
+    persist_locked_bytes_for_epoch(app, path, bytes, None)
+}
+
+pub(crate) fn persist_locked_bytes_for_epoch<R: Runtime>(
+    app: &AppHandle<R>,
+    path: &Path,
+    bytes: &[u8],
+    expected_epoch: Option<u64>,
+) -> Result<(), String> {
     let parent = path.parent().ok_or("保存路径无效")?;
     let write_error = |e: std::io::Error| format!("保存导出文件失败：{e}");
     crate::app_lock::with_unlocked(app, || {
+        if let Some(expected) = expected_epoch {
+            app.try_state::<crate::DatabaseEpoch>()
+                .ok_or(crate::DB_RESTORED)?
+                .verify(expected)?;
+        }
         let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(write_error)?;
         temporary.write_all(bytes).map_err(write_error)?;
         temporary.as_file().sync_all().map_err(write_error)?;

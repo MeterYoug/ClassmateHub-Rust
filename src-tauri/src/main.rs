@@ -6,6 +6,7 @@ mod score_analytics;
 mod spreadsheet;
 mod import_session;
 mod groups;
+mod exam_rooms;
 mod seating;
 mod plans;
 mod plan_export;
@@ -21,8 +22,35 @@ mod ipc_tests;
 
 use rusqlite::Connection;
 use serde_json::{Map, Value};
-use std::sync::{Mutex, MutexGuard, atomic::{AtomicBool, Ordering}};
+use std::sync::{Mutex, MutexGuard, atomic::{AtomicBool, AtomicU64, Ordering}};
 use tauri::{Manager, Runtime, State, WebviewWindow};
+
+pub(crate) const DB_RESTORED: &str = "数据库已恢复，请重新加载当前页面";
+
+pub(crate) struct DatabaseEpoch(AtomicU64);
+
+impl Default for DatabaseEpoch {
+    fn default() -> Self {
+        Self(AtomicU64::new(1))
+    }
+}
+
+impl DatabaseEpoch {
+    pub(crate) fn current(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn bump(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub(crate) fn verify(&self, expected: u64) -> Result<(), String> {
+        if self.current() != expected {
+            return Err(DB_RESTORED.into());
+        }
+        Ok(())
+    }
+}
 
 struct Database(Mutex<Connection>, AtomicBool);
 
@@ -295,13 +323,20 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         import_session::open_import_workbook, import_session::inspect_import_sheet, import_session::preview_mapped_import,
         import_session::commit_mapped_import, import_session::discard_import_session,
         groups::list_group_inputs, groups::generate_groups, groups::export_groups,
+        exam_rooms::list_exam_room_sources, exam_rooms::list_exam_arrangements, exam_rooms::get_exam_arrangement,
+        exam_rooms::save_exam_arrangement, exam_rooms::duplicate_exam_arrangement, exam_rooms::delete_exam_arrangement,
+        exam_rooms::generate_exam_arrangement, exam_rooms::validate_exam_arrangement,
+        exam_rooms::export_exam_workbook, exam_rooms::export_exam_class_roster, exam_rooms::export_exam_room_image,
         ai::ai_settings, ai::save_ai_settings, ai::test_ai_connection, ai::list_ai_profiles, ai::save_ai_profile,
         ai::change_ai_profile, ai::test_ai_profile, ai::fetch_ai_models, ai::prepare_ai, ai::run_ai, ai::cancel_ai, ai::fallback_ai,
         about::about_info, about::check_app_update, about::download_update_asset,
         app_lock::app_lock_status, app_lock::unlock_app, app_lock::recover_app_lock,
         lock_app, app_lock::setup_app_lock, app_lock::change_app_lock_password,
         app_lock::regenerate_recovery_code, app_lock::update_app_lock_settings, app_lock::disable_app_lock];
-    builder.manage(import_session::ImportSessions::default()).invoke_handler(move |invoke: tauri::ipc::Invoke<R>| {
+    builder
+        .manage(DatabaseEpoch::default())
+        .manage(import_session::ImportSessions::default())
+        .invoke_handler(move |invoke: tauri::ipc::Invoke<R>| {
         let public = matches!(invoke.message.command(), "app_lock_status" | "unlock_app" | "recover_app_lock");
         if !public {
             if let Err(error) = app_lock::ensure_unlocked(invoke.message.webview().app_handle()) {
