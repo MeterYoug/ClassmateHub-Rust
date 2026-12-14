@@ -1230,6 +1230,8 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
+        // Student 7 takes exam 2 while active, then becomes inactive (transferred out)
+        db.execute("UPDATE seat_student SET active=1 WHERE id=7", []).unwrap();
         // Student 6 drops from 88 to 62 (rate drop -26% and grade D -> unsynced vs 'C')
         scores::save_scores(
             &mut db,
@@ -1246,6 +1248,7 @@ mod tests {
             None,
         )
         .unwrap();
+        db.execute("UPDATE seat_student SET active=0 WHERE id=7", []).unwrap();
 
         // Add FRONT_ROW hard rule for student 2 only (so student 4 & 5 have no front rule)
         db.execute(
