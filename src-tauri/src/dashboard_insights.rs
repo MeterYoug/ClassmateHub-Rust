@@ -1250,14 +1250,6 @@ mod tests {
         .unwrap();
         db.execute("UPDATE seat_student SET active=0 WHERE id=7", []).unwrap();
 
-        // Add FRONT_ROW hard rule for student 2 only (so student 4 & 5 have no front rule)
-        db.execute(
-            "INSERT INTO seat_rule(class_id, name, kind, weight, config, enabled, active)
-             VALUES (?1, '前排照顾', 'HARD', 100, '{\"type\":\"FRONT_ROW\",\"student_ids\":[2],\"max_row\":2}', 1, 1)",
-            [class_id],
-        )
-        .unwrap();
-
         // Build confirmed active plan with podium = 'right' (columns 4,3 = front depths 1,2; columns 2,1 = back depths 3,4)
         let snap = plans::snapshot(&db, class_id, classroom_id, Some(exam2_id)).unwrap();
         let mut plan = plans::new_draft(snap, 1);
@@ -1266,13 +1258,21 @@ mod tests {
         // Podium right => col 4 (pos 4,8) depth=1; col 3 (pos 3,7) depth=2; col 2 (pos 2,6) depth=3; col 1 (pos 1,5) depth=4
         plan.assignments = vec![
             crate::seating::Assignment { student_id: 1, position_id: 4, locked: false }, // depth 1
-            crate::seating::Assignment { student_id: 2, position_id: 2, locked: false }, // depth 3, but covered by FRONT_ROW rule
+            crate::seating::Assignment { student_id: 2, position_id: 2, locked: false }, // depth 3, later covered by FRONT_ROW rule
             crate::seating::Assignment { student_id: 3, position_id: 3, locked: false }, // depth 2
             crate::seating::Assignment { student_id: 4, position_id: 1, locked: false }, // poor vision, depth 4 (uncovered!)
             crate::seating::Assignment { student_id: 5, position_id: 7, locked: false }, // special needs, depth 2 (already in front 2!)
             crate::seating::Assignment { student_id: 6, position_id: 5, locked: false }, // grade D, depth 4 (back row risk!)
         ];
         plans::save(&mut db, plan, true).unwrap();
+
+        // Add FRONT_ROW hard rule for student 2 only (so student 4 & 5 have no front rule)
+        db.execute(
+            "INSERT INTO seat_rule(class_id, name, kind, weight, config, enabled, active)
+             VALUES (?1, '前排照顾', 'HARD', 100, '{\"type\":\"FRONT_ROW\",\"student_ids\":[2],\"max_row\":2}', 1, 1)",
+            [class_id],
+        )
+        .unwrap();
 
         // Add a new active student after plan saved -> roster drift
         db.execute(
