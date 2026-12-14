@@ -133,7 +133,7 @@ impl Snapshot {
         }
     }
 
-    fn maximum_depth(&self) -> u16 {
+    pub fn maximum_depth(&self) -> u16 {
         if self.podium_side.is_some() { self.columns } else { self.rows }
     }
 }

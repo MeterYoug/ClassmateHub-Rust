@@ -8,7 +8,11 @@ import { confirmAction, notifySuccess } from './ui.js'
 import { renderExamRoom } from './planExport.js'
 import WorkflowHelp from './WorkflowHelp.vue'
 
-const props = defineProps({ recoveryVersion: { type: Number, required: true } })
+const props = defineProps({
+  recoveryVersion: { type: Number, required: true },
+  focus: { type: Object, default: null },
+})
+const emit = defineEmits(['focus-handled'])
 const concealed = inject('workspaceConcealed', ref(false))
 const sources = ref({ classes: [], classrooms: [] })
 const list = ref([])
@@ -143,6 +147,17 @@ function load() {
     sources.value = templates
     dbGeneration = templates.db_generation
     list.value = plans
+    const pending = props.focus
+    if (pending?.target === 'examRooms' && pending.arrangementId) {
+      const targetId = String(pending.arrangementId)
+      if (plans.some(item => String(item.id) === targetId)) {
+        const result = await invoke('get_exam_arrangement', { id: targetId, expectedDbGeneration: dbGeneration })
+        if (!current()) return
+        resetEditor()
+        install(result, { saved: true })
+      }
+      emit('focus-handled', pending.token)
+    }
   })
 }
 
@@ -572,6 +587,19 @@ watch(concealed, hidden => {
     void load()
   }
 }, { flush: 'sync' })
+
+watch(
+  () => props.focus,
+  focus => {
+    if (focus?.target === 'examRooms' && focus.arrangementId && dbGeneration != null && !busy.value) {
+      const targetId = String(focus.arrangementId)
+      if (list.value.some(item => String(item.id) === targetId)) {
+        void openPlan(targetId)
+      }
+      emit('focus-handled', focus.token)
+    }
+  },
+)
 
 watch(() => props.recoveryVersion, () => {
   helpOpen.value = false

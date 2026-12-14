@@ -837,3 +837,96 @@ fn exam_room_ipc_is_fail_closed_and_drafts_round_trip_after_unlock() {
         "Before Restore Draft"
     );
 }
+
+#[test]
+fn dashboard_insights_and_global_search_enforce_app_lock_and_db_epoch() {
+    let temporary = tempfile::tempdir().unwrap();
+    let storage = recovery::Storage::new(temporary.path().to_path_buf()).unwrap();
+    let (db, blocked) = storage.open().unwrap();
+    assert!(!blocked);
+    db.execute_batch(
+        "INSERT INTO seat_class(id,name,school_stage,grade,school_year,term,active)
+             VALUES (1,'七年级一班','初中','初中一年级','2026-2027','上学期',1);
+         INSERT INTO seat_student(id,class_id,student_no,name,eyesight,discipline,notes,active)
+             VALUES (1,1,'0001','林知夏','近视','正常','靠前',1);",
+    )
+    .unwrap();
+    let app = with_commands(
+        mock_builder()
+            .manage(Database(Mutex::new(db), AtomicBool::new(false)))
+            .manage(storage)
+            .manage(app_lock::AppLock::load(temporary.path().into())),
+    )
+    .build(mock_context(noop_assets()))
+    .unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+
+    // Extended dashboard_summary fields work
+    let summary = call(&window, "dashboard_summary", json!({})).unwrap();
+    assert_eq!(summary[0]["school_year"], "2026-2027");
+    assert_eq!(summary[0]["term"], "上学期");
+    assert_eq!(summary[0]["draft_plans"], 0);
+
+    // Insights and global search work while unlocked
+    let insights = call(
+        &window,
+        "class_dashboard_insights",
+        json!({"classId": 1, "expectedDbGeneration": 1}),
+    )
+    .unwrap();
+    assert_eq!(insights["db_generation"], 1);
+    assert_eq!(insights["profile_alerts"]["vision_students"][0]["name"], "林知夏");
+
+    let search = call(
+        &window,
+        "global_search",
+        json!({"query": "林知", "limit": 8, "expectedDbGeneration": 1}),
+    )
+    .unwrap();
+    assert_eq!(search["students"][0]["student_no"], "0001");
+
+    // Lock rejects both commands
+    call(&window, "setup_app_lock", json!({"password": "fixture-password"})).unwrap();
+    call(&window, "lock_app", json!({})).unwrap();
+    assert_eq!(
+        call(&window, "class_dashboard_insights", json!({"classId": 1})).unwrap_err(),
+        app_lock::LOCKED
+    );
+    assert_eq!(
+        call(&window, "global_search", json!({"query": "林知"})).unwrap_err(),
+        app_lock::LOCKED
+    );
+    call(&window, "unlock_app", json!({"password": "fixture-password"})).unwrap();
+
+    // DatabaseEpoch bump rejects stale expectedDbGeneration
+    let next_gen = app.state::<DatabaseEpoch>().bump();
+    assert_eq!(
+        call(
+            &window,
+            "class_dashboard_insights",
+            json!({"classId": 1, "expectedDbGeneration": 1})
+        )
+        .unwrap_err(),
+        DB_RESTORED
+    );
+    assert_eq!(
+        call(
+            &window,
+            "global_search",
+            json!({"query": "林知", "expectedDbGeneration": 1})
+        )
+        .unwrap_err(),
+        DB_RESTORED
+    );
+    assert_eq!(
+        call(
+            &window,
+            "global_search",
+            json!({"query": "林知", "expectedDbGeneration": next_gen})
+        )
+        .unwrap()["db_generation"],
+        next_gen
+    );
+}

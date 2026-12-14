@@ -302,9 +302,158 @@ MOCK_TAURI_BRIDGE_JS = r"""
         return '本地服务已连接';
       case 'dashboard_summary':
         return [
-          { id: 1, name: '七年级一班', students: 6, exams: 2, layouts: 1, max_seats: 9, rules: 3, plans: 1 },
-          { id: 2, name: '七年级二班', students: 3, exams: 0, layouts: 1, max_seats: 9, rules: 0, plans: 0 },
+          {
+            id: 1, name: '七年级一班', school_year: '2026-2027', term: '上学期',
+            students: 6, exams: 2, layouts: 1, max_seats: 9, rules: 3, plans: 1,
+            draft_plans: 0, active_plan_name: '十一月启用方案', latest_exam_name: '2026 秋季期中考试',
+          },
+          {
+            id: 2, name: '七年级二班', school_year: '2026-2027', term: '上学期',
+            students: 3, exams: 0, layouts: 1, max_seats: 9, rules: 0, plans: 0,
+            draft_plans: 0, active_plan_name: null, latest_exam_name: null,
+          },
         ];
+      case 'class_dashboard_insights':
+        if (args.classId === 2) {
+          return {
+            db_generation: 3,
+            class_id: 2,
+            class_active: true,
+            latest_exam_distribution: null,
+            academic_alerts: {
+              low_grade_students: [],
+              declined_students: [],
+              comparison_status: 'insufficient_exams',
+              base_exam_name: null,
+              target_exam_name: null,
+            },
+            profile_alerts: {
+              discipline_students: [],
+              vision_students: [],
+              special_needs_students: [],
+            },
+            seating_gaps: {
+              has_active_plan: false,
+              active_plan_id: null,
+              active_plan_name: null,
+              uncovered_front_students: [],
+              back_row_low_grade_students: [],
+            },
+            reminders: [
+              {
+                kind: 'exam_room_draft', level: 'info', count: 1, extra_count: null,
+                target_page: 'examRooms', target_section: null,
+                target_exam_id: null, target_plan_id: null,
+                target_arrangement_id: '701', target_name: examPlan.name,
+              },
+            ],
+          };
+        }
+        return {
+          db_generation: 3,
+          class_id: 1,
+          class_active: true,
+          latest_exam_distribution: {
+            exam_id: 101,
+            exam_name: '2026 秋季期中考试',
+            exam_date: '2026-11-12',
+            rank_grading: true,
+            roster_count: 6,
+            scored_count: 6,
+            absent_count: 0,
+            unentered_count: 0,
+            grades: [
+              { grade: 'A', count: 2, ratio_bp: 3333 },
+              { grade: 'B', count: 2, ratio_bp: 3333 },
+              { grade: 'C', count: 1, ratio_bp: 1667 },
+              { grade: 'D', count: 1, ratio_bp: 1667 },
+            ],
+          },
+          academic_alerts: {
+            low_grade_students: [
+              { student_id: 6, student_no: '20260106', name: '陆景行', grade: 'D', total_rank: 6, total_score: 21500 },
+            ],
+            declined_students: [
+              { student_id: 5, student_no: '20260105', name: '沈清晏', base_rank: 2, target_rank: 5, rank_drop: 3, rate_delta_bp: -920, base_grade: 'A', target_grade: 'C' },
+            ],
+            comparison_status: 'comparable',
+            base_exam_name: '2026 秋季月考一',
+            target_exam_name: '2026 秋季期中考试',
+          },
+          profile_alerts: {
+            discipline_students: [
+              { student_id: 4, student_no: '20260104', name: '许嘉禾', detail: '重点关注' },
+            ],
+            vision_students: [
+              { student_id: 2, student_no: '20260102', name: '周明远', detail: '近视' },
+              { student_id: 5, student_no: '20260105', name: '沈清晏', detail: '近视' },
+            ],
+            special_needs_students: [
+              { student_id: 2, student_no: '20260102', name: '周明远', detail: '前排需求' },
+            ],
+          },
+          seating_gaps: {
+            has_active_plan: true,
+            active_plan_id: 501,
+            active_plan_name: '十一月启用方案',
+            uncovered_front_students: [
+              { student_id: 2, student_no: '20260102', name: '周明远', reasons: ['视力关注', '特殊需求'], seated: true, current_depth: 3, max_depth: 3 },
+            ],
+            back_row_low_grade_students: [
+              { student_id: 6, student_no: '20260106', name: '陆景行', grade: 'D', current_depth: 3, max_depth: 3 },
+            ],
+          },
+          reminders: [
+            {
+              kind: 'score_level_unsynced', level: 'important', count: 2, extra_count: null,
+              target_page: 'scores', target_section: null,
+              target_exam_id: 101, target_plan_id: null, target_arrangement_id: null,
+              target_name: '2026 秋季期中考试',
+            },
+            {
+              kind: 'exam_room_draft', level: 'info', count: 1, extra_count: null,
+              target_page: 'examRooms', target_section: null,
+              target_exam_id: null, target_plan_id: null, target_arrangement_id: '701',
+              target_name: examPlan.name,
+            },
+          ],
+        };
+      case 'global_search': {
+        const q = String(args.query || '').trim().toLowerCase();
+        const limit = args.limit || 8;
+        if (!q) {
+          return { db_generation: 3, query: '', students: [], classes: [], exams: [], seating_plans: [], exam_arrangements: [] };
+        }
+        return {
+          db_generation: 3,
+          query: q,
+          students: state.students
+            .filter(s =>
+              s.name.toLowerCase().includes(q) ||
+              s.student_no.toLowerCase().includes(q) ||
+              (s.notes || '').toLowerCase().includes(q) ||
+              (s.remark || '').toLowerCase().includes(q)
+            )
+            .slice(0, limit)
+            .map(s => ({
+              id: s.id, class_id: s.class_id, class_name: '七年级一班',
+              student_no: s.student_no, name: s.name, active: !!s.active,
+              score_level: s.score_level, notes: s.notes, remark: s.remark,
+            })),
+          classes: state.classes
+            .filter(c => c.name.toLowerCase().includes(q) || c.grade.toLowerCase().includes(q) || c.school_year.toLowerCase().includes(q))
+            .slice(0, limit)
+            .map(c => ({ id: c.id, name: c.name, grade: c.grade, school_year: c.school_year, term: c.term, active: !!c.active })),
+          exams: state.exams
+            .filter(e => e.name.toLowerCase().includes(q))
+            .slice(0, limit)
+            .map(e => ({ id: e.id, class_id: e.class_id, class_name: '七年级一班', name: e.name, exam_date: e.exam_date, is_current: !!e.is_current })),
+          seating_plans: [{ id: 501, class_id: 1, class_name: '七年级一班', name: '十一月启用方案', confirmed: true, archived: false }]
+            .filter(p => p.name.toLowerCase().includes(q)),
+          exam_arrangements: [{ id: '701', name: examPlan.name, confirmed: false }]
+            .filter(a => a.name.toLowerCase().includes(q)),
+        };
+      }
       case 'list_records':
         if (args.resource === 'classes') return state.classes;
         if (args.resource === 'students') return state.students.filter(s => !args.classId || s.class_id === args.classId);

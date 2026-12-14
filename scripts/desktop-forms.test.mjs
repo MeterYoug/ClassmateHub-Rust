@@ -47,6 +47,8 @@ const { default: ExamRooms } = await import('../src/ExamRooms.vue')
 const { default: ExamRoomsView } = await import('../src/ExamRooms.vue?render')
 const { default: GroupProjectionView } = await import('../src/GroupProjection.vue?render')
 const { default: AppView } = await import('../src/App.vue?render')
+const { default: DashboardInsights } = await import('../src/DashboardInsights.vue')
+const { default: GlobalSearchDialog } = await import('../src/GlobalSearchDialog.vue')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
 globalThis.window = Object.assign(new EventTarget(), { atob, btoa, crypto })
 
@@ -2401,5 +2403,193 @@ test('all exam translation keys match across four dictionaries and cover the fiv
       for (const key of keys) assert.ok(messages[id][key], `${id}: ${key}`)
     }
     assert.equal(localizeMessage('参考 17 人、可用 12 座、缺 5 席'), translate('参考 {0} 人、可用 {1} 座、缺 {2} 席', 17, 12, 5))
+  }
+})
+
+test('dashboard insights loads class data, clears on conceal, and emits focus navigation payloads', async t => {
+  t.after(() => clearMocks())
+  const calls = []
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args])
+    if (cmd === 'class_dashboard_insights') {
+      return {
+        db_generation: 4,
+        class_id: args.classId,
+        class_active: true,
+        latest_exam_distribution: {
+          exam_id: 101,
+          exam_name: '2026 期中考试',
+          exam_date: '2026-11-12',
+          rank_grading: true,
+          roster_count: 6,
+          scored_count: 6,
+          absent_count: 0,
+          unentered_count: 0,
+          grades: [
+            { grade: 'A', count: 2, ratio_bp: 3333 },
+            { grade: 'B', count: 2, ratio_bp: 3333 },
+            { grade: 'C', count: 1, ratio_bp: 1667 },
+            { grade: 'D', count: 1, ratio_bp: 1667 },
+          ],
+        },
+        academic_alerts: {
+          low_grade_students: [{ student_id: 6, student_no: '0006', name: '陆景行', grade: 'D', total_rank: 6, total_score: 6200 }],
+          declined_students: [],
+          comparison_status: 'comparable',
+          base_exam_name: '月考一',
+          target_exam_name: '2026 期中考试',
+        },
+        profile_alerts: {
+          discipline_students: [],
+          vision_students: [{ student_id: 2, student_no: '0002', name: '周明远', detail: '近视' }],
+          special_needs_students: [],
+        },
+        seating_gaps: {
+          has_active_plan: true,
+          active_plan_id: 501,
+          active_plan_name: '十一月启用方案',
+          uncovered_front_students: [{ student_id: 2, student_no: '0002', name: '周明远', reasons: ['视力关注'], seated: true, current_depth: 4, max_depth: 5 }],
+          back_row_low_grade_students: [],
+        },
+        reminders: [
+          { kind: 'score_level_unsynced', level: 'important', count: 2, extra_count: null, target_page: 'scores', target_section: null, target_exam_id: 101, target_plan_id: null, target_arrangement_id: null, target_name: '2026 期中考试' },
+        ],
+      }
+    }
+    return null
+  })
+
+  const concealed = ref(false)
+  const emitted = []
+  let state
+  const WrappedInsights = { ...withTemplateState(DashboardInsights, s => { state = s }), render: () => null }
+  const host = renderer.createApp({
+    setup() {
+      const props = reactive({
+        classId: 1,
+        dashboard: [
+          { id: 1, name: '七年级一班', school_year: '2026-2027', term: '上学期', students: 6, exams: 2, layouts: 1, max_seats: 9, rules: 1, plans: 1, draft_plans: 0, active_plan_name: '十一月启用方案', latest_exam_name: '2026 期中考试' },
+          { id: 2, name: '七年级二班', school_year: '2026-2027', term: '上学期', students: 3, exams: 0, layouts: 1, max_seats: 9, rules: 0, plans: 0, draft_plans: 0, active_plan_name: null, latest_exam_name: null },
+        ],
+        recoveryVersion: 0,
+        disabled: false,
+      })
+      return () => h(WrappedInsights, {
+        ...props,
+        concealed: concealed.value,
+        onNavigateFocus: payload => emitted.push(['focus', payload]),
+        onGenerationUpdate: gen => emitted.push(['gen', gen]),
+      })
+    },
+  })
+  host.mount({})
+  t.after(() => host.unmount())
+  await setImmediate()
+  await nextTick()
+
+  assert.equal(calls.filter(([cmd]) => cmd === 'class_dashboard_insights').length, 1)
+  assert.equal(state.insights.value.latest_exam_distribution.exam_id, 101)
+  assert.equal(state.seatingRiskCount.value, 1)
+  assert.ok(emitted.some(([type, value]) => type === 'gen' && value === 4))
+
+  state.openFrontRule(2)
+  state.openStudentSeat(2)
+  state.openStudentTrend(6)
+  assert.deepEqual(emitted.filter(([type]) => type === 'focus').map(([, v]) => [v.target, v.section ?? v.tab ?? null, v.studentId]), [
+    ['management', 'rules', 2],
+    ['seating', null, 2],
+    ['scores', 'review', 6],
+  ])
+
+  concealed.value = true
+  await nextTick()
+  assert.equal(state.insights.value, null)
+})
+
+test('global search dialog executes search, routes primary/secondary actions, and wipes state on conceal', async t => {
+  t.after(() => clearMocks())
+  const searchCalls = []
+  mockIPC((cmd, args) => {
+    if (cmd === 'global_search') {
+      searchCalls.push(args)
+      return {
+        db_generation: 2,
+        query: args.query,
+        students: [{ id: 2, class_id: 1, class_name: '七年级一班', student_no: '20260102', name: '周明远', active: true, score_level: 'B', notes: '前排需求', remark: '' }],
+        classes: [],
+        exams: [],
+        seating_plans: [],
+        exam_arrangements: [{ id: '9007199254740993', name: '期中统考考场', confirmed: false }],
+      }
+    }
+    return null
+  })
+
+  const open = ref(true)
+  const concealed = ref(false)
+  const selected = []
+  let closedCount = 0
+  let state
+  const WrappedSearch = { ...withTemplateState(GlobalSearchDialog, s => { state = s }), render: () => null }
+  const host = renderer.createApp({
+    setup() {
+      return () => h(WrappedSearch, {
+        open: open.value,
+        concealed: concealed.value,
+        recoveryVersion: 0,
+        dbGeneration: 2,
+        onClose: () => { closedCount += 1; open.value = false },
+        onSelectResult: payload => selected.push(payload),
+      })
+    },
+  })
+  host.mount({})
+  t.after(() => host.unmount())
+  await nextTick()
+
+  await state.executeSearch('周明')
+  assert.equal(searchCalls.length, 1)
+  assert.equal(searchCalls[0].expectedDbGeneration, 2)
+  assert.equal(state.flatItems.value.length, 2)
+
+  // Secondary action on student navigates to score trend review
+  state.triggerEntry(state.flatItems.value[0], true)
+  assert.deepEqual(selected[0], {
+    target: 'scores',
+    classId: 1,
+    tab: 'review',
+    reviewView: 'trend',
+    studentId: 2,
+  })
+  assert.equal(state.results.value, null)
+  assert.equal(state.query.value, '')
+  assert.equal(closedCount, 1)
+
+  // Reopen, populate search, then lock -> must immediately wipe memory and close
+  open.value = true
+  await nextTick()
+  state.query.value = '期中'
+  await state.executeSearch('期中')
+  assert.equal(state.results.value.exam_arrangements[0].id, '9007199254740993')
+  concealed.value = true
+  await nextTick()
+  assert.equal(state.query.value, '')
+  assert.equal(state.results.value, null)
+  assert.equal(open.value, false)
+})
+
+test('dashboard insights and global search translation keys are complete across all five UI languages', t => {
+  t.after(() => setLocale('zh-Hans'))
+  const messages = JSON.parse(readFileSync(new URL('../src/locales/messages.json', import.meta.url), 'utf8'))
+  const sources = ['../src/DashboardInsights.vue', '../src/GlobalSearchDialog.vue']
+    .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
+  const keys = [...new Set(sources.flatMap(source => [...source.matchAll(/\bt\(\s*'([^']+)'/gu)].map(match => match[1])))]
+  keys.push('搜索关键字不能超过 64 个字符', '加载学情数据失败', '检索失败', '未找到对应学生记录', '该学生暂未在当前方案中入座')
+  for (const { id } of languages) {
+    setLocale(id)
+    if (id !== 'zh-Hans') {
+      assert.deepEqual(Object.keys(messages[id]).sort(), Object.keys(messages.en).sort())
+      for (const key of keys) assert.ok(messages[id][key], `${id}: ${key}`)
+    }
   }
 })

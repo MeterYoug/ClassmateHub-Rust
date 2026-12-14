@@ -9,12 +9,12 @@ fn db_error(error: rusqlite::Error) -> String {
     error.to_string()
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Clone, Serialize, Debug)]
 pub struct ReviewStudent {
-    student_id: i64,
-    student_no: String,
-    name: String,
-    active: bool,
+    pub(crate) student_id: i64,
+    pub(crate) student_no: String,
+    pub(crate) name: String,
+    pub(crate) active: bool,
 }
 
 fn read_student(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewStudent> {
@@ -42,33 +42,37 @@ pub fn list_review_students(db: &Connection, class_id: i64) -> Result<Vec<Review
         .map_err(db_error)
 }
 
-struct ReviewExam {
-    id: i64,
-    name: String,
-    date: String,
-    rank_grading: bool,
-    subjects: Vec<Subject>,
-    scores: HashMap<i64, ExamScore>,
+pub(crate) struct ReviewExam {
+    pub(crate) id: i64,
+    pub(crate) name: String,
+    pub(crate) date: String,
+    pub(crate) rank_grading: bool,
+    pub(crate) subjects: Vec<Subject>,
+    pub(crate) scores: HashMap<i64, ExamScore>,
 }
 
-struct ExamScore {
-    total_score: Option<i64>,
-    total_rank: Option<i64>,
-    total_grade: Option<String>,
-    details: HashMap<i64, ScoreDetail>,
+pub(crate) struct ExamScore {
+    pub(crate) total_score: Option<i64>,
+    pub(crate) total_rank: Option<i64>,
+    pub(crate) total_grade: Option<String>,
+    pub(crate) details: HashMap<i64, ScoreDetail>,
 }
 
-struct ReviewData {
-    students: Vec<ReviewStudent>,
-    exams: BTreeMap<i64, ReviewExam>,
+pub(crate) struct ReviewData {
+    pub(crate) students: Vec<ReviewStudent>,
+    pub(crate) exams: BTreeMap<i64, ReviewExam>,
 }
 
 impl ReviewData {
     // Each query is issued once for either the selected exams or the entire class.
     // A read transaction keeps the roster, marks and exam configuration consistent.
     fn load(db: &Connection, class_id: i64, exam_ids: Option<[i64; 2]>) -> Result<Self> {
-        let db = db.unchecked_transaction().map_err(db_error)?;
-        let students = list_review_students(&db, class_id)?;
+        let tx = db.unchecked_transaction().map_err(db_error)?;
+        Self::load_in_tx(&tx, class_id, exam_ids)
+    }
+
+    pub(crate) fn load_in_tx(db: &Connection, class_id: i64, exam_ids: Option<[i64; 2]>) -> Result<Self> {
+        let students = list_review_students(db, class_id)?;
         let first = exam_ids.map(|ids| ids[0]);
         let second = exam_ids.map(|ids| ids[1]);
         let selection = params![class_id, first, second];
@@ -174,7 +178,7 @@ impl ReviewData {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Status {
+pub(crate) enum Status {
     Scored,
     Absent,
     Unentered,
@@ -185,14 +189,14 @@ enum Status {
 }
 
 #[derive(Debug, Serialize)]
-struct Mark {
-    status: Status,
-    score: Option<i64>,
-    rank: Option<i64>,
-    grade: Option<String>,
-    is_partial_total: bool,
-    has_absent: bool,
-    has_unentered: bool,
+pub(crate) struct Mark {
+    pub(crate) status: Status,
+    pub(crate) score: Option<i64>,
+    pub(crate) rank: Option<i64>,
+    pub(crate) grade: Option<String>,
+    pub(crate) is_partial_total: bool,
+    pub(crate) has_absent: bool,
+    pub(crate) has_unentered: bool,
 }
 
 impl Mark {
@@ -310,7 +314,7 @@ fn rounded(numerator: i128, denominator: i128) -> Option<i64> {
     (denominator > 0).then(|| ((numerator + denominator / 2) / denominator) as i64)
 }
 
-fn ratio_bp(numerator: i128, denominator: i128) -> Option<i64> {
+pub(crate) fn ratio_bp(numerator: i128, denominator: i128) -> Option<i64> {
     rounded(numerator * 10_000, denominator).map(|rate| rate.clamp(0, 10_000))
 }
 
@@ -350,35 +354,35 @@ struct Band {
 
 #[derive(Debug, Serialize)]
 pub struct Distribution {
-    status: Status,
-    full_score: i64,
-    roster_count: usize,
-    inactive_in_roster_count: usize,
-    scored_count: usize,
-    absent_count: usize,
-    unentered_count: usize,
-    incomplete_total_count: usize,
-    partial_total_count: usize,
-    zero_score_count: usize,
-    average: Option<i64>,
-    median: Option<i64>,
-    maximum: Option<i64>,
-    minimum: Option<i64>,
-    reach_60_count: usize,
-    reach_60_bp: Option<i64>,
-    reach_90_count: usize,
-    reach_90_bp: Option<i64>,
+    pub(crate) status: Status,
+    pub(crate) full_score: i64,
+    pub(crate) roster_count: usize,
+    pub(crate) inactive_in_roster_count: usize,
+    pub(crate) scored_count: usize,
+    pub(crate) absent_count: usize,
+    pub(crate) unentered_count: usize,
+    pub(crate) incomplete_total_count: usize,
+    pub(crate) partial_total_count: usize,
+    pub(crate) zero_score_count: usize,
+    pub(crate) average: Option<i64>,
+    pub(crate) median: Option<i64>,
+    pub(crate) maximum: Option<i64>,
+    pub(crate) minimum: Option<i64>,
+    pub(crate) reach_60_count: usize,
+    pub(crate) reach_60_bp: Option<i64>,
+    pub(crate) reach_90_count: usize,
+    pub(crate) reach_90_bp: Option<i64>,
     bands: Vec<Band>,
-    grade_counts: BTreeMap<String, usize>,
-    rows: Vec<OwnedDistributionRow>,
+    pub(crate) grade_counts: BTreeMap<String, usize>,
+    pub(crate) rows: Vec<OwnedDistributionRow>,
 }
 
 #[derive(Debug, Serialize)]
-struct OwnedDistributionRow {
+pub(crate) struct OwnedDistributionRow {
     #[serde(flatten)]
-    student: ReviewStudent,
+    pub(crate) student: ReviewStudent,
     #[serde(flatten)]
-    mark: Mark,
+    pub(crate) mark: Mark,
 }
 
 pub fn score_distribution(
@@ -396,6 +400,14 @@ pub fn score_distribution(
         .map_err(db_error)?
         .ok_or("考试不存在")?;
     let data = ReviewData::load(db, class_id, Some([exam_id, exam_id]))?;
+    compute_distribution(&data, exam_id, subject_id)
+}
+
+pub(crate) fn compute_distribution(
+    data: &ReviewData,
+    exam_id: i64,
+    subject_id: Option<i64>,
+) -> Result<Distribution> {
     let exam = data.exams.get(&exam_id).ok_or("考试不存在")?;
     let subject = subject_id
         .map(|id| {
@@ -418,8 +430,8 @@ pub fn score_distribution(
         mut zero_score_count,
         mut inactive_in_roster_count,
     ) = (0, 0, 0, 0, 0, 0);
-    for student in data.students {
-        let mark = roster_mark(exam, &dimension, &student);
+    for student in &data.students {
+        let mark = roster_mark(exam, &dimension, student);
         match mark.status {
             Status::NotInRoster => continue,
             Status::Absent => absent_count += 1,
@@ -437,7 +449,7 @@ pub fn score_distribution(
                 *grade_counts.entry(grade.clone()).or_insert(0) += 1;
             }
         }
-        rows.push(OwnedDistributionRow { student, mark });
+        rows.push(OwnedDistributionRow { student: student.clone(), mark });
     }
     scores.sort_unstable();
     let median = (!scores.is_empty()).then(|| {
@@ -504,60 +516,60 @@ pub fn score_distribution(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Scale {
+pub(crate) enum Scale {
     Exact,
     RateOnly,
     Limited,
 }
 
 #[derive(Debug, Serialize)]
-struct ComparisonRow {
+pub(crate) struct ComparisonRow {
     #[serde(flatten)]
-    student: ReviewStudent,
-    base_status: Status,
-    base_score: Option<i64>,
-    base_rate_bp: Option<i64>,
-    base_rank: Option<i64>,
-    base_grade: Option<String>,
-    base_partial_total: bool,
-    base_has_absent: bool,
-    base_has_unentered: bool,
-    target_status: Status,
-    target_score: Option<i64>,
-    target_rate_bp: Option<i64>,
-    target_rank: Option<i64>,
-    target_grade: Option<String>,
-    target_partial_total: bool,
-    target_has_absent: bool,
-    target_has_unentered: bool,
-    score_delta: Option<i64>,
-    rate_delta_bp: Option<i64>,
-    rank_delta: Option<i64>,
+    pub(crate) student: ReviewStudent,
+    pub(crate) base_status: Status,
+    pub(crate) base_score: Option<i64>,
+    pub(crate) base_rate_bp: Option<i64>,
+    pub(crate) base_rank: Option<i64>,
+    pub(crate) base_grade: Option<String>,
+    pub(crate) base_partial_total: bool,
+    pub(crate) base_has_absent: bool,
+    pub(crate) base_has_unentered: bool,
+    pub(crate) target_status: Status,
+    pub(crate) target_score: Option<i64>,
+    pub(crate) target_rate_bp: Option<i64>,
+    pub(crate) target_rank: Option<i64>,
+    pub(crate) target_grade: Option<String>,
+    pub(crate) target_partial_total: bool,
+    pub(crate) target_has_absent: bool,
+    pub(crate) target_has_unentered: bool,
+    pub(crate) score_delta: Option<i64>,
+    pub(crate) rate_delta_bp: Option<i64>,
+    pub(crate) rank_delta: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Comparison {
-    common_subjects: Vec<String>,
-    base_full_score: i64,
-    target_full_score: i64,
-    full_score_changed: bool,
-    scoring_subjects_changed: bool,
-    grading_mode_changed: bool,
-    base_scoring_subjects: Vec<String>,
-    target_scoring_subjects: Vec<String>,
-    comparable_scale: Scale,
-    base_average: Option<i64>,
-    base_scored_count: usize,
-    target_average: Option<i64>,
-    target_scored_count: usize,
-    cohort_base_average: Option<i64>,
-    cohort_target_average: Option<i64>,
-    cohort_average_delta: Option<i64>,
-    both_scored_count: usize,
-    improved_count: Option<usize>,
-    declined_count: Option<usize>,
-    unchanged_count: Option<usize>,
-    rows: Vec<ComparisonRow>,
+    pub(crate) common_subjects: Vec<String>,
+    pub(crate) base_full_score: i64,
+    pub(crate) target_full_score: i64,
+    pub(crate) full_score_changed: bool,
+    pub(crate) scoring_subjects_changed: bool,
+    pub(crate) grading_mode_changed: bool,
+    pub(crate) base_scoring_subjects: Vec<String>,
+    pub(crate) target_scoring_subjects: Vec<String>,
+    pub(crate) comparable_scale: Scale,
+    pub(crate) base_average: Option<i64>,
+    pub(crate) base_scored_count: usize,
+    pub(crate) target_average: Option<i64>,
+    pub(crate) target_scored_count: usize,
+    pub(crate) cohort_base_average: Option<i64>,
+    pub(crate) cohort_target_average: Option<i64>,
+    pub(crate) cohort_average_delta: Option<i64>,
+    pub(crate) both_scored_count: usize,
+    pub(crate) improved_count: Option<usize>,
+    pub(crate) declined_count: Option<usize>,
+    pub(crate) unchanged_count: Option<usize>,
+    pub(crate) rows: Vec<ComparisonRow>,
 }
 
 fn difference(base: Option<i64>, target: Option<i64>) -> Option<i64> {
@@ -575,6 +587,18 @@ pub fn compare_exams(
         return Err("请选择两场不同的考试".into());
     }
     let data = ReviewData::load(db, class_id, Some([base_exam_id, target_exam_id]))?;
+    compute_comparison(&data, base_exam_id, target_exam_id, subject_name.as_deref())
+}
+
+pub(crate) fn compute_comparison(
+    data: &ReviewData,
+    base_exam_id: i64,
+    target_exam_id: i64,
+    subject_name: Option<&str>,
+) -> Result<Comparison> {
+    if base_exam_id == target_exam_id {
+        return Err("请选择两场不同的考试".into());
+    }
     let base = data
         .exams
         .get(&base_exam_id)
@@ -589,7 +613,7 @@ pub fn compare_exams(
         .filter(|item| target.subjects.iter().any(|other| other.name == item.name))
         .map(|item| item.name.clone())
         .collect();
-    let subject_name = subject_name.as_deref().filter(|name| !name.is_empty());
+    let subject_name = subject_name.filter(|name| !name.is_empty());
     fn subject_for<'a>(exam: &'a ReviewExam, name: Option<&str>) -> Result<Option<&'a Subject>> {
         name.map(|name| {
             exam.subjects
@@ -620,9 +644,9 @@ pub fn compare_exams(
     );
     let (mut improved, mut declined, mut unchanged) = (0, 0, 0);
     let mut rows = Vec::new();
-    for student in data.students {
-        let first = roster_mark(base, &base_dimension, &student);
-        let second = roster_mark(target, &target_dimension, &student);
+    for student in &data.students {
+        let first = roster_mark(base, &base_dimension, student);
+        let second = roster_mark(target, &target_dimension, student);
         if first.status == Status::NotInRoster && second.status == Status::NotInRoster {
             continue;
         }
@@ -652,7 +676,7 @@ pub fn compare_exams(
             _ => (),
         }
         rows.push(ComparisonRow {
-            student,
+            student: student.clone(),
             base_status: first.status,
             base_score: first.score,
             base_rate_bp,
@@ -700,7 +724,7 @@ pub fn compare_exams(
     })
 }
 
-fn exam_date(value: &str) -> Option<(u32, u32, u32)> {
+pub(crate) fn exam_date(value: &str) -> Option<(u32, u32, u32)> {
     let mut fields = value.split('-');
     let year = fields.next()?;
     let month = fields.next()?;

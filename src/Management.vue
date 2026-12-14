@@ -28,8 +28,9 @@ const props = defineProps({
   classId: { type: Number, default: null },
   classes: { type: Array, default: () => [] },
   openImport: Boolean,
+  focus: { type: Object, default: null },
 })
-const emit = defineEmits(['classes-changed', 'open-import-handled'])
+const emit = defineEmits(['classes-changed', 'open-import-handled', 'focus-handled'])
 
 const section = toRef(props, 'section')
 const records = ref([])
@@ -373,6 +374,8 @@ async function load() {
     classrooms.value = nextClassrooms
     records.value = nextRecords
     selection.value = []
+    loading.value = false
+    await applyFocus(props.focus)
     return true
   } catch (error) {
     if (version !== loadVersion) return null
@@ -805,6 +808,48 @@ watch([section, () => props.classId], ([nextSection], [previousSection]) => {
   initialDraft = ''
   void load()
 })
+
+async function applyFocus(focus) {
+  if (!focus || focus.target !== 'management' || focus.section !== section.value) return
+  if (focus.classId != null && section.value !== 'classes' && focus.classId !== props.classId) return
+  if (loading.value) return
+  if (section.value === 'students' && focus.studentId != null) {
+    const matched = records.value.find(item => item.id === Number(focus.studentId))
+    if (matched) {
+      statusFilter.value = 'all'
+      await edit(matched)
+    } else {
+      notifyWarning('未找到对应学生记录')
+    }
+    emit('focus-handled', focus.token)
+  } else if (section.value === 'classes' && focus.classId != null) {
+    const matched = records.value.find(item => item.id === Number(focus.classId))
+    if (matched) {
+      statusFilter.value = 'all'
+      await edit(matched)
+    }
+    emit('focus-handled', focus.token)
+  } else if (section.value === 'rules' && focus.openNewRule) {
+    await edit(null)
+    if (form.value) {
+      ruleType.value = 'FRONT_ROW'
+      ruleMaxRow.value = 2
+      updateRuleType()
+      if (focus.studentId != null && students.value.some(s => s.id === Number(focus.studentId) && s.active)) {
+        ruleStudents.value = [Number(focus.studentId)]
+      }
+      initialDraft = draftSnapshot()
+    }
+    emit('focus-handled', focus.token)
+  }
+}
+
+watch(
+  () => props.focus,
+  focus => {
+    if (focus) void applyFocus(focus)
+  },
+)
 
 watch(
   () => props.openImport,

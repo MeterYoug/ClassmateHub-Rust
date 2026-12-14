@@ -94,6 +94,20 @@ fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+pub(crate) fn is_poor_vision(value: &str) -> bool {
+    matches!(
+        value.trim(),
+        "1" | "2" | "3" | "轻度" | "中度" | "重度" | "较差" | "差" | "视力较差" | "近视" | "视力障碍"
+    )
+}
+
+pub(crate) fn is_discipline_attention(value: &str) -> bool {
+    matches!(
+        value.trim(),
+        "1" | "2" | "关注" | "需关注" | "需要关注" | "重点关注" | "较差" | "差"
+    )
+}
+
 pub fn snapshot(
     db: &Connection,
     class_id: i64,
@@ -143,11 +157,8 @@ pub fn snapshot(
         let id = record["id"].as_i64().ok_or("学生编号无效")?;
         let vision = record["eyesight"].as_str().unwrap_or("").trim();
         let discipline = record["discipline"].as_str().unwrap_or("").trim();
-        let poor_vision = matches!(vision, "1" | "2" | "3" | "轻度" | "中度" | "重度" | "较差" | "差" | "视力较差" | "近视" | "视力障碍");
-        let discipline_attention = matches!(
-            discipline,
-            "1" | "2" | "关注" | "需关注" | "需要关注" | "重点关注" | "较差" | "差"
-        );
+        let poor_vision = is_poor_vision(vision);
+        let discipline_attention = is_discipline_attention(discipline);
         if !poor_vision && !matches!(vision, "0" | "正常" | "良好" | "好") {
             unknown_vision += 1;
         }

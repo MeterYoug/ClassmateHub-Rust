@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod database;
+mod dashboard_insights;
 mod scores;
 mod score_analytics;
 mod spreadsheet;
@@ -73,18 +74,24 @@ fn desktop_status(database: State<'_, Database>) -> &'static str {
 struct DashboardClass {
     id: i64,
     name: String,
+    school_year: String,
+    term: String,
     students: i64,
     exams: i64,
     layouts: i64,
     max_seats: i64,
     rules: i64,
     plans: i64,
+    draft_plans: i64,
+    active_plan_name: Option<String>,
+    latest_exam_name: Option<String>,
 }
 
 #[tauri::command]
 fn dashboard_summary(database: State<'_, Database>) -> Result<Vec<DashboardClass>, String> {
     let db = database.connection()?;
-    let mut query = db.prepare("SELECT c.id,c.name,
+    let tx = db.unchecked_transaction().map_err(|error| error.to_string())?;
+    let mut query = tx.prepare("SELECT c.id,c.name,c.school_year,c.term,
         (SELECT count(*) FROM seat_student WHERE class_id=c.id AND active=1),
         (SELECT count(*) FROM seat_exam WHERE class_id=c.id),
         (SELECT count(*) FROM seat_classroom room WHERE room.class_id=c.id AND room.active=1 AND
@@ -94,13 +101,19 @@ fn dashboard_summary(database: State<'_, Database>) -> Result<Vec<DashboardClass
             FROM seat_classroom room WHERE room.class_id=c.id AND room.active=1),
         (SELECT count(*) FROM seat_rule WHERE class_id=c.id AND active=1 AND enabled=1) +
         (SELECT count(*) FROM seat_student_relation WHERE class_id=c.id AND active=1),
-        (SELECT count(*) FROM seat_plan WHERE class_id=c.id)
+        (SELECT count(*) FROM seat_plan WHERE class_id=c.id),
+        (SELECT count(*) FROM seat_plan WHERE class_id=c.id AND status='draft'),
+        (SELECT name FROM seat_plan WHERE class_id=c.id AND status='confirmed' AND archived=0 ORDER BY id DESC LIMIT 1),
+        (SELECT name FROM seat_exam WHERE class_id=c.id ORDER BY is_current DESC, exam_date DESC, id DESC LIMIT 1)
         FROM seat_class c WHERE c.active=1 ORDER BY c.id").map_err(|error| error.to_string())?;
     let rows = query.query_map([], |row| Ok(DashboardClass {
-        id: row.get(0)?, name: row.get(1)?, students: row.get(2)?, exams: row.get(3)?,
-        layouts: row.get(4)?, max_seats: row.get(5)?, rules: row.get(6)?, plans: row.get(7)?,
+        id: row.get(0)?, name: row.get(1)?, school_year: row.get(2)?, term: row.get(3)?,
+        students: row.get(4)?, exams: row.get(5)?, layouts: row.get(6)?, max_seats: row.get(7)?,
+        rules: row.get(8)?, plans: row.get(9)?, draft_plans: row.get(10)?,
+        active_plan_name: row.get(11)?, latest_exam_name: row.get(12)?,
     })).map_err(|error| error.to_string())?;
-    rows.collect::<Result<_, _>>().map_err(|error| error.to_string())
+    let result = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string());
+    result
 }
 
 #[tauri::command]
@@ -317,7 +330,7 @@ fn lock_app(
 }
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, score_distribution, compare_exams, student_score_trend, list_review_students, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
+    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, dashboard_insights::class_dashboard_insights, dashboard_insights::global_search, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, score_distribution, compare_exams, student_score_trend, list_review_students, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
         plan_commands::inspect_plan_inputs, plan_commands::new_manual_plan, plan_commands::generate_plan, plan_commands::regenerate_plan, plan_commands::generate_rotation_plan, plan_commands::regenerate_rotation_plan, plan_commands::evaluate_rotation, plan_commands::adjust_plan, plan_commands::list_plans, plan_commands::open_plan, plan_commands::save_plan, plan_commands::save_active_plan, plan_commands::activate_plan, plan_commands::copy_plan, plan_commands::plan_export_sheet, plan_commands::export_plan_workbook, plan_commands::export_plan_image,
         recovery::recovery_status, recovery::export_backup, recovery::inspect_backup, recovery::apply_backup, recovery::discard_backup, recovery::retry_rollback,
         import_session::open_import_workbook, import_session::inspect_import_sheet, import_session::preview_mapped_import,

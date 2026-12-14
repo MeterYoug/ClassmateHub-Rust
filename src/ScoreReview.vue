@@ -11,7 +11,9 @@ const props = defineProps({
   currentExamId: Number,
   revision: Number,
   active: Boolean,
+  focus: { type: Object, default: null },
 })
+const emit = defineEmits(['focus-handled'])
 
 const view = ref('distribution')
 const distributionId = ref(null)
@@ -28,6 +30,26 @@ watch(() => props.classId, () => {
   distributionId.value = distributionSubjectId.value = baseId.value = targetId.value = studentId.value = null
   comparisonSubjectName.value = trendSubjectName.value = search.value = ''
 })
+
+function consumeFocus(focus) {
+  if (!focus || !props.active) return
+  if (focus.classId != null && focus.classId !== props.classId) return
+  if (focus.reviewView === 'trend') {
+    view.value = 'trend'
+    if (focus.studentId != null) studentId.value = Number(focus.studentId)
+    emit('focus-handled', focus.token)
+  } else if (focus.reviewView === 'distribution') {
+    view.value = 'distribution'
+    if (focus.examId != null) distributionId.value = Number(focus.examId)
+    emit('focus-handled', focus.token)
+  }
+}
+
+watch(
+  [() => props.focus, () => props.active, () => props.classId],
+  ([focus]) => consumeFocus(focus),
+  { immediate: true },
+)
 
 const classExams = computed(() => props.exams.filter(exam => exam.class_id === props.classId))
 

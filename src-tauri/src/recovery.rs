@@ -19,6 +19,7 @@ const PRODUCT_ID: i64 = 0x434D4852;
 const EXTENSION: &str = "classmatehub-backup";
 const POINT: &str = "before-restore.classmatehub-backup";
 const PENDING: &str = "restore.pending";
+const BACKUP_REMINDER: &str = "backup_reminder.json";
 
 pub struct Storage {
     directory: PathBuf,
@@ -104,6 +105,23 @@ impl Storage {
     }
     fn marker(&self) -> PathBuf {
         self.directory.join(PENDING)
+    }
+    fn backup_reminder_path(&self) -> PathBuf {
+        self.directory.join(BACKUP_REMINDER)
+    }
+    pub(crate) fn last_backup_epoch_secs(&self) -> Option<u64> {
+        let content = fs::read_to_string(self.backup_reminder_path()).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&content).ok()?;
+        value.get("last_backup_epoch_secs")?.as_u64()
+    }
+    pub(crate) fn record_backup_exported(&self) {
+        let Ok(duration) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+            return;
+        };
+        let payload = serde_json::json!({ "last_backup_epoch_secs": duration.as_secs() });
+        if let Ok(bytes) = serde_json::to_vec(&payload) {
+            let _ = write_atomic(&self.backup_reminder_path(), &bytes);
+        }
     }
 
     pub fn open(&self) -> Result<(Connection, bool), String> {
@@ -474,6 +492,7 @@ pub async fn export_backup<R: tauri::Runtime>(
         write_backup_checked(&connection, &path, |file| {
             crate::app_lock::with_unlocked(&app, || file.persist(&path).map_err(error))
         })?;
+        storage.record_backup_exported();
         Ok(true)
     })
     .await

@@ -13,6 +13,7 @@ import {
   InfoFilled,
   Tickets,
   Lock,
+  Search,
   UploadFilled,
   User,
 } from '@element-plus/icons-vue'
@@ -24,6 +25,8 @@ import ExamRooms from './ExamRooms.vue'
 import DataTools from './DataTools.vue'
 import LockScreen from './LockScreen.vue'
 import SecurityLock from './SecurityLock.vue'
+import DashboardInsights from './DashboardInsights.vue'
+import GlobalSearchDialog from './GlobalSearchDialog.vue'
 import { termLabel } from './classOptions.js'
 import { confirmAction, notifyError } from './ui.js'
 
@@ -37,9 +40,15 @@ const classes = ref([])
 const groupDrafts = reactive(new Map())
 const recoveryVersion = ref(0)
 const selectedClassId = ref(null)
+const pendingFocus = ref(null)
+const searchOpen = ref(false)
+const dbGeneration = ref(null)
 const activePage = ref(null)
 const main = ref(null)
 const desktop = isTauri()
+const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent || '')
+const searchShortcutLabel = isMac ? '⌘K' : 'Ctrl+K'
+let focusSeq = 0
 const appLock = ref(null)
 const workspaceReady = ref(false)
 const checkingLock = ref(false)
@@ -200,8 +209,49 @@ async function refreshGlobalData(preferClassId = null) {
 
 function handleRecoveryChanged() {
   groupDrafts.clear()
+  searchOpen.value = false
+  pendingFocus.value = null
+  dbGeneration.value = null
   recoveryVersion.value += 1
   return refreshGlobalData()
+}
+
+function handleFocusHandled(token) {
+  if (pendingFocus.value?.token === token) pendingFocus.value = null
+}
+
+function openGlobalSearch() {
+  if (!workspaceReady.value || workspaceConcealed.value || navigationBlocked.value) return
+  searchOpen.value = true
+}
+
+async function navigateWithFocus(payload) {
+  if (!payload || navigationBlocked.value || workspaceConcealed.value) return
+  const nextTarget = payload.target ?? page.value
+  const nextSection = nextTarget === 'management' ? (payload.section ?? managementSection.value) : managementSection.value
+  const nextClassId = payload.classId != null ? Number(payload.classId) : selectedClassId.value
+  const needsPageLeave =
+    nextTarget !== page.value ||
+    (nextTarget === 'management' && nextSection !== managementSection.value)
+  const needsClassLeave = payload.classId != null && nextClassId !== selectedClassId.value
+
+  if (needsPageLeave || needsClassLeave) {
+    const prompt = needsPageLeave
+      ? '有未保存的修改，确定放弃并切换页面吗？'
+      : '切换班级会放弃当前页面未保存的修改，确定继续吗？'
+    if (!(await confirmLeave(prompt)) || workspaceConcealed.value) return
+  }
+
+  if (payload.classId != null && nextClassId !== selectedClassId.value) {
+    selectedClassId.value = nextClassId
+  }
+  if (nextTarget === 'management') managementSection.value = nextSection
+  openImport.value = false
+  pendingFocus.value = { ...payload, target: nextTarget, section: nextSection, token: ++focusSeq }
+  page.value = nextTarget
+  await nextTick()
+  if (main.value) main.value.scrollTop = 0
+  if (nextTarget === 'home') void refreshGlobalData()
 }
 
 async function confirmLeave(message) {
@@ -219,6 +269,7 @@ async function handleGlobalClassChange(nextId) {
   const normalized = nextId ? Number(nextId) : null
   if (normalized === selectedClassId.value || navigationBlocked.value) return
   if (!(await confirmLeave('切换班级会放弃当前页面未保存的修改，确定继续吗？')) || workspaceConcealed.value) return
+  pendingFocus.value = null
   selectedClassId.value = normalized
 }
 
@@ -233,6 +284,7 @@ async function navigate(target, section = 'classes', importStudents = false) {
 
   if (target === 'management') managementSection.value = section
   openImport.value = importStudents
+  pendingFocus.value = null
   page.value = target
   await nextTick()
   if (main.value) main.value.scrollTop = 0
@@ -304,9 +356,26 @@ function lockShortcut(event) {
   }
 }
 
+function globalSearchShortcut(event) {
+  if (event.repeat || event.isComposing) return
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && (event.code === 'KeyK' || event.key?.toLowerCase() === 'k')) {
+    if (!workspaceReady.value || workspaceConcealed.value || navigationBlocked.value) return
+    event.preventDefault()
+    searchOpen.value = !searchOpen.value
+  }
+}
+
 watch(appLock, scheduleIdleLock)
+watch(
+  workspaceConcealed,
+  hidden => {
+    if (hidden) searchOpen.value = false
+  },
+  { flush: 'sync' },
+)
 
 onMounted(async () => {
+  window.addEventListener('keydown', globalSearchShortcut, { capture: true })
   const startup = checkAppLock()
   if (desktop) {
     for (const event of activityEvents) window.addEventListener(event, scheduleIdleLock, { capture: true, passive: true })
@@ -344,6 +413,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearTimeout(idleTimer)
+  window.removeEventListener('keydown', globalSearchShortcut, { capture: true })
   if (desktop) {
     for (const event of activityEvents) window.removeEventListener(event, scheduleIdleLock, { capture: true })
     window.removeEventListener('keydown', lockShortcut, { capture: true })
@@ -423,6 +493,18 @@ onBeforeUnmount(() => {
             <span v-if="currentTopbar.subtitle" class="topbar-subtitle">{{ t(currentTopbar.subtitle) }}</span>
           </div>
           <div class="topbar-right">
+            <button
+              type="button"
+              class="global-search-trigger"
+              :disabled="navigationBlocked || workspaceConcealed"
+              :aria-label="t('全局快捷搜索')"
+              aria-keyshortcuts="Control+K Meta+K"
+              @click="openGlobalSearch"
+            >
+              <ElIcon :size="14"><Search /></ElIcon>
+              <span class="search-trigger-label">{{ t('搜索') }}</span>
+              <kbd class="search-trigger-kbd">{{ searchShortcutLabel }}</kbd>
+            </button>
             <ElButton
               v-if="appLock.enabled && !appLock.locked"
               class="lock-workspace-button"
@@ -473,20 +555,26 @@ onBeforeUnmount(() => {
             :class-id="selectedClassId"
             :classes="classes"
             :open-import="openImport"
+            :focus="pendingFocus"
             @classes-changed="refreshGlobalData"
             @open-import-handled="openImport = false"
+            @focus-handled="handleFocusHandled"
           />
           <Scores
             v-else-if="page === 'scores'"
             ref="activePage"
             :class-id="selectedClassId"
             :classes="classes"
+            :focus="pendingFocus"
+            @focus-handled="handleFocusHandled"
           />
           <Seating
             v-else-if="page === 'seating'"
             ref="activePage"
             :class-id="selectedClassId"
             :classes="classes"
+            :focus="pendingFocus"
+            @focus-handled="handleFocusHandled"
           />
           <ClassroomGroups
             v-else-if="page === 'groups'"
@@ -499,6 +587,8 @@ onBeforeUnmount(() => {
             v-else-if="page === 'examRooms'"
             ref="activePage"
             :recovery-version="recoveryVersion"
+            :focus="pendingFocus"
+            @focus-handled="handleFocusHandled"
           />
           <SecurityLock
             v-else-if="page === 'security'"
@@ -549,6 +639,17 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
+            <DashboardInsights
+              :class-id="selectedClassId"
+              :dashboard="dashboard"
+              :recovery-version="recoveryVersion"
+              :concealed="workspaceConcealed"
+              :disabled="navigationBlocked"
+              @select-class="handleGlobalClassChange"
+              @navigate-focus="navigateWithFocus"
+              @generation-update="dbGeneration = $event"
+            />
+
             <div class="section-heading">
               <h2>{{ t('排座准备流程') }}</h2>
               <span>{{ t('按步骤补齐资料，点击卡片直达对应模块') }}</span>
@@ -594,6 +695,14 @@ onBeforeUnmount(() => {
           </section>
         </main>
       </div>
+      <GlobalSearchDialog
+        :open="searchOpen"
+        :concealed="workspaceConcealed"
+        :recovery-version="recoveryVersion"
+        :db-generation="dbGeneration"
+        @close="searchOpen = false"
+        @select-result="navigateWithFocus"
+      />
     </div>
     <LockScreen
       v-if="appLock?.locked || startupError"

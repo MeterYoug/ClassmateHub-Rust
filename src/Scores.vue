@@ -28,7 +28,9 @@ import ExcelImportAssistant from './ExcelImportAssistant.vue'
 const props = defineProps({
   classId: { type: Number, default: null },
   classes: { type: Array, default: () => [] },
+  focus: { type: Object, default: null },
 })
+const emit = defineEmits(['focus-handled'])
 
 const activeTab = ref('scores')
 const exams = ref([])
@@ -257,12 +259,45 @@ async function refreshExams() {
   }
   if (!current()) return
   exams.value = result
-  if (!exams.value.some(exam => exam.id === examId.value)) {
+  const pending = props.focus
+  const wantsExam =
+    pending?.target === 'scores' &&
+    pending.examId != null &&
+    (pending.classId == null || pending.classId === props.classId) &&
+    exams.value.some(exam => exam.id === Number(pending.examId))
+  if (wantsExam) {
+    examId.value = Number(pending.examId)
+    rows.value = []
+    scoreSnapshot.value = null
+  } else if (!exams.value.some(exam => exam.id === examId.value)) {
     examId.value = exams.value.find(exam => exam.is_current)?.id ?? exams.value[0]?.id ?? null
     rows.value = []
     scoreSnapshot.value = null
   }
   await refreshRows()
+  if (current()) applyFocus(props.focus)
+}
+
+function applyFocus(focus) {
+  if (!focus || focus.target !== 'scores') return
+  if (focus.classId != null && focus.classId !== props.classId) return
+  if (focus.tab === 'review') {
+    activeTab.value = 'review'
+    return
+  }
+  if (focus.examId != null) {
+    const matched = exams.value.find(exam => exam.id === Number(focus.examId))
+    if (matched) {
+      activeTab.value = 'scores'
+      if (examId.value !== matched.id) {
+        examId.value = matched.id
+        void refreshRows().catch(notifyError)
+      }
+      emit('focus-handled', focus.token)
+    } else if (exams.value.length) {
+      emit('focus-handled', focus.token)
+    }
+  }
 }
 
 async function refreshRows() {
@@ -583,6 +618,12 @@ watch(
   },
 )
 
+watch(
+  () => props.focus,
+  focus => applyFocus(focus),
+  { immediate: true },
+)
+
 onMounted(() => {
   void refreshExams().catch(notifyError)
   void run(async () => {
@@ -732,6 +773,8 @@ onMounted(() => {
               :exams="exams"
               :current-exam-id="examId"
               :revision="reviewRevision"
+              :focus="focus?.target === 'scores' && focus?.tab === 'review' ? focus : null"
+              @focus-handled="emit('focus-handled', $event)"
             />
           </ElTabPane>
 

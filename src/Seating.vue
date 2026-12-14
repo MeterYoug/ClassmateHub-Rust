@@ -54,7 +54,10 @@ import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } 
 const props = defineProps({
   classId: { type: Number, default: null },
   classes: { type: Array, default: () => [] },
+  focus: { type: Object, default: null },
 })
+const emit = defineEmits(['focus-handled'])
+const focusedStudentId = ref(null)
 
 const rooms = ref([])
 const roomId = ref(null)
@@ -236,13 +239,19 @@ const unseated = computed(() => {
 })
 
 const matchedStudentIds = computed(() => {
+  const result = new Set()
+  if (plan.value && focusedStudentId.value != null) {
+    result.add(Number(focusedStudentId.value))
+  }
   const query = findQuery.value.trim().toLowerCase()
-  if (!query || !plan.value) return new Set()
-  return new Set(
-    plan.value.snapshot.students
-      .filter(s => s.name.toLowerCase().includes(query) || s.number.toLowerCase().includes(query))
-      .map(s => s.id),
-  )
+  if (query && plan.value) {
+    for (const student of plan.value.snapshot.students) {
+      if (student.name.toLowerCase().includes(query) || student.number.toLowerCase().includes(query)) {
+        result.add(student.id)
+      }
+    }
+  }
+  return result
 })
 
 const comparisonChanges = computed(() => {
@@ -354,6 +363,7 @@ function setPlan(value, changed = false, preserveRotation = false) {
   editingActive.value = false
   dragOverId.value = null
   planNameError.value = ''
+  focusedStudentId.value = null
   if (value) seed.value = value.seed
 }
 
@@ -387,6 +397,32 @@ async function loadClass(autoOpen = false) {
       setPlan(await invoke('open_plan', { id: preferred.id }))
     }
   }
+  await applyFocus(props.focus)
+}
+
+async function applyFocus(focus) {
+  if (!focus || focus.target !== 'seating') return
+  if (focus.classId != null && focus.classId !== props.classId) return
+  if (loadedClassId !== props.classId) return
+  let targetPlanId = focus.planId != null ? Number(focus.planId) : null
+  if (targetPlanId == null && focus.studentId != null) {
+    const active = history.value.find(item => item.confirmed && !item.archived) ?? history.value[0]
+    targetPlanId = active?.id ?? null
+  }
+  if (targetPlanId != null && plan.value?.id !== targetPlanId) {
+    if (history.value.some(item => item.id === targetPlanId)) {
+      setPlan(await invoke('open_plan', { id: targetPlanId }))
+    }
+  }
+  if (focus.studentId != null) {
+    const sid = Number(focus.studentId)
+    if (plan.value?.assignments.some(item => item.student_id === sid)) {
+      focusedStudentId.value = sid
+    } else if (plan.value) {
+      notifyWarning('该学生暂未在当前方案中入座')
+    }
+  }
+  emit('focus-handled', focus.token)
 }
 
 async function openHistoryItem(item) {
@@ -841,6 +877,19 @@ function cellLabel(cell) {
   const content = cell.student?.name ?? t({ seat: '空座', aisle: '过道', unavailable: '不可用' }[cell.position?.kind] ?? '未设置')
   return t('{0}，{1}', label, content) + (cell.assignment?.locked ? t('（锁定）') : '')
 }
+
+watch(findQuery, value => {
+  if (value.trim()) focusedStudentId.value = null
+})
+
+watch(
+  () => props.focus,
+  focus => {
+    if (focus && !busy.value && loadedClassId === props.classId) {
+      void run(() => applyFocus(focus))
+    }
+  },
+)
 
 watch([() => props.classId, busy], () => {
   if (props.classId === loadedClassId) return
