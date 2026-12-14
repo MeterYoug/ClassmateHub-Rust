@@ -849,6 +849,7 @@ defineExpose({ isBusy: () => busy.value || preview.value, hasUnsavedChanges: () 
 .exam-toolbar .el-button + .el-button, .exam-export .el-button + .el-button { margin-left: 0; }
 .exam-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
 .exam-fields label { display: grid; gap: 5px; font-size: 13px; }
+.exam-fields > .el-button { height: auto; min-height: 32px; padding-block: 6px; white-space: normal; line-height: 1.3; text-align: center; }
 .exam-actions .el-select { width: min(260px, 100%); }
 .exam-room-fields { margin: 14px 0; }
 .exam-details { margin-top: 12px; }
