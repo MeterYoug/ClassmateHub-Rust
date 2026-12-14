@@ -1,9 +1,8 @@
 use crate::database;
 use crate::plans;
 use crate::recovery::Storage;
-use crate::rotation;
 use crate::score_analytics::{self, ReviewData, Scale, Status};
-use crate::seating::{CellKind, Snapshot};
+use crate::seating::{self, CellKind, Snapshot};
 use crate::{Database, DatabaseEpoch};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -609,7 +608,7 @@ pub(crate) fn compute_class_insights(
             let back_depths: BTreeSet<u16> = if seat_depths.len() <= 2 {
                 BTreeSet::new()
             } else {
-                let mut rotation_back = rotation::back_row_depths(&snapshot);
+                let mut rotation_back = seating::back_row_depths(&snapshot);
                 let target_count = 2.min(seat_depths.len() - 2);
                 if rotation_back.len() < target_count {
                     rotation_back = seat_depths
