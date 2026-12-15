@@ -47,7 +47,7 @@ const activePage = ref(null)
 const main = ref(null)
 const desktop = isTauri()
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent || '')
-const searchShortcutLabel = isMac ? '⌘K' : 'Ctrl+K'
+const searchShortcutLabel = isMac ? '⌘F' : 'Ctrl+F'
 let focusSeq = 0
 const appLock = ref(null)
 const workspaceReady = ref(false)
@@ -358,9 +358,11 @@ function lockShortcut(event) {
 
 function globalSearchShortcut(event) {
   if (event.repeat || event.isComposing) return
-  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && (event.code === 'KeyK' || event.key?.toLowerCase() === 'k')) {
-    if (!workspaceReady.value || workspaceConcealed.value || navigationBlocked.value) return
+  const key = event.key?.toLowerCase()
+  const isSearchKey = event.code === 'KeyF' || event.code === 'KeyK' || key === 'f' || key === 'k'
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && isSearchKey) {
     event.preventDefault()
+    if (!workspaceReady.value || workspaceConcealed.value || navigationBlocked.value) return
     searchOpen.value = !searchOpen.value
   }
 }
@@ -498,7 +500,7 @@ onBeforeUnmount(() => {
               class="global-search-trigger"
               :disabled="navigationBlocked || workspaceConcealed"
               :aria-label="t('全局快捷搜索')"
-              aria-keyshortcuts="Control+K Meta+K"
+              aria-keyshortcuts="Control+F Meta+F Control+K Meta+K"
               @click="openGlobalSearch"
             >
               <ElIcon :size="14"><Search /></ElIcon>

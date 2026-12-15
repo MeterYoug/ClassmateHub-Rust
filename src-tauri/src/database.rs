@@ -9,7 +9,8 @@ const PLAN_MIGRATION: &str = include_str!("../migrations/003_plans.sql");
 const SOURCE_MIGRATION: &str = include_str!("../migrations/004_plan_source.sql");
 const PARITY_MIGRATION: &str = include_str!("../migrations/005_business_parity.sql");
 const EXAM_ROOM_MIGRATION: &str = include_str!("../migrations/006_exam_rooms.sql");
-const MIGRATIONS: [&str; 6] = [MIGRATION, SCORE_MIGRATION, PLAN_MIGRATION, SOURCE_MIGRATION, PARITY_MIGRATION, EXAM_ROOM_MIGRATION];
+const MEMO_MIGRATION: &str = include_str!("../migrations/007_student_memos.sql");
+const MIGRATIONS: [&str; 7] = [MIGRATION, SCORE_MIGRATION, PLAN_MIGRATION, SOURCE_MIGRATION, PARITY_MIGRATION, EXAM_ROOM_MIGRATION, MEMO_MIGRATION];
 pub const VERSION: i64 = MIGRATIONS.len() as i64;
 
 pub fn schema_at(version: i64) -> rusqlite::Result<Connection> {

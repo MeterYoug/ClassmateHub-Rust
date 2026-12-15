@@ -432,6 +432,21 @@ fn validate(db: &Connection, expected: i64, check_id: bool) -> Result<(), String
                 .map_err(|_| "备份中有不完整或违反约束的考场方案")?;
         }
     }
+    if expected >= 7 {
+        let mut stmt = db
+            .prepare("SELECT category, content FROM seat_student_memo")
+            .map_err(error)?;
+        let records = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .map_err(error)?;
+        for row in records {
+            let (category, content) = row.map_err(error)?;
+            let count = content.trim().chars().count();
+            if !crate::student_memos::is_valid_category(&category) || !(1..=500).contains(&count) {
+                return Err("备份中有无效的学生跟进备忘记录".into());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -606,7 +621,7 @@ mod tests {
 
         let (recovered, blocked) = storage.open().unwrap();
         assert!(!blocked && !storage.marker().exists());
-        assert_eq!(version(&recovered).unwrap(), 6);
+        assert_eq!(version(&recovered).unwrap(), database::VERSION);
         assert_eq!(class_name(&recovered), "Before restore");
         assert_eq!(counts(&recovered).unwrap().exam_arrangements, 0);
         assert_eq!(version(&open_readonly(&storage.point()).unwrap()).unwrap(), 5);
@@ -656,11 +671,51 @@ mod tests {
             corrupt.execute(rollback, []).unwrap();
         }
         let summary = storage.inspect(&db, &backup).unwrap();
-        assert_eq!((summary.version, summary.current.exam_arrangements, summary.incoming.exam_arrangements), (6, 0, 1));
+        assert_eq!((summary.version, summary.current.exam_arrangements, summary.incoming.exam_arrangements), (database::VERSION, 0, 1));
         assert_eq!(storage.restore(&db, &summary.token).unwrap().status, "restored");
         let live = db.connection().unwrap();
         assert_eq!(live.query_row("SELECT room_id,column_number,locked FROM exam_arrangement_seat WHERE candidate_id=2", [],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?))).unwrap(), (1, 2, true));
+    }
+
+    #[test]
+    fn version_seven_backup_preserves_student_memos_and_upgrades_version_six() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::new(directory.path().into()).unwrap();
+        let (live, _) = storage.open().unwrap();
+        live.execute_batch(
+            "INSERT INTO seat_class(id,name,school_stage,grade,school_year,term,active) VALUES(1,'一班','初中','七年级','2026-2027','上学期',1);
+             INSERT INTO seat_student(id,class_id,student_no,name,active) VALUES(1,1,'001','林知夏',1);
+             INSERT INTO seat_student_memo(class_id,student_id,category,content) VALUES(1,1,'care','期中后鼓励谈心');",
+        )
+        .unwrap();
+        let v7_backup = directory.path().join("v7.classmatehub-backup");
+        write_backup(&live, &v7_backup).unwrap();
+        live.execute("DELETE FROM seat_student_memo", []).unwrap();
+        let db = Database(Mutex::new(live), Default::default());
+
+        let summary = storage.inspect(&db, &v7_backup).unwrap();
+        assert_eq!(summary.version, 7);
+        assert_eq!(storage.restore(&db, &summary.token).unwrap().status, "restored");
+        let restored_content: String = db
+            .connection()
+            .unwrap()
+            .query_row("SELECT content FROM seat_student_memo WHERE student_id=1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(restored_content, "期中后鼓励谈心");
+
+        let v6_source = database::schema_at(6).unwrap();
+        v6_source.pragma_update(None, "user_version", 6).unwrap();
+        v6_source.pragma_update(None, "application_id", PRODUCT_ID).unwrap();
+        add_class(&v6_source, "V6 Class");
+        let v6_backup = directory.path().join("v6-old.classmatehub-backup");
+        let mut target_file = Connection::open(&v6_backup).unwrap();
+        copy_database(&v6_source, &mut target_file).unwrap();
+        drop(target_file);
+        let upgraded = storage.inspect(&db, &v6_backup).unwrap();
+        assert_eq!(upgraded.version, 6);
+        assert_eq!(storage.restore(&db, &upgraded.token).unwrap().status, "restored");
+        assert_eq!(version(&db.connection().unwrap()).unwrap(), database::VERSION);
     }
 
     #[test]

@@ -929,4 +929,70 @@ fn dashboard_insights_and_global_search_enforce_app_lock_and_db_epoch() {
         .unwrap()["db_generation"],
         next_gen
     );
+
+    // Student memos round-trip and enforce AppLock + DatabaseEpoch
+    let created_memo = call(
+        &window,
+        "add_student_memo",
+        json!({
+            "classId": 1,
+            "studentId": 1,
+            "category": "seating",
+            "content": "前排试坐观察一周",
+            "expectedDbGeneration": next_gen
+        }),
+    )
+    .unwrap();
+    let memo_id = created_memo["id"].as_i64().unwrap();
+    let memos = call(
+        &window,
+        "list_student_memos",
+        json!({"classId": 1, "studentId": 1, "expectedDbGeneration": next_gen}),
+    )
+    .unwrap();
+    assert_eq!(memos["items"].as_array().unwrap().len(), 1);
+    assert_eq!(memos["items"][0]["content"], "前排试坐观察一周");
+
+    call(&window, "lock_app", json!({})).unwrap();
+    assert_eq!(
+        call(&window, "list_student_memos", json!({"classId": 1, "studentId": 1})).unwrap_err(),
+        app_lock::LOCKED
+    );
+    assert_eq!(
+        call(&window, "add_student_memo", json!({"classId": 1, "studentId": 1, "category": "care", "content": "locked"})).unwrap_err(),
+        app_lock::LOCKED
+    );
+    assert_eq!(
+        call(&window, "delete_student_memo", json!({"classId": 1, "studentId": 1, "memoId": memo_id})).unwrap_err(),
+        app_lock::LOCKED
+    );
+    call(&window, "unlock_app", json!({"password": "fixture-password"})).unwrap();
+
+    assert_eq!(
+        call(
+            &window,
+            "delete_student_memo",
+            json!({"classId": 1, "studentId": 1, "memoId": memo_id, "expectedDbGeneration": 1})
+        )
+        .unwrap_err(),
+        DB_RESTORED
+    );
+    call(
+        &window,
+        "delete_student_memo",
+        json!({"classId": 1, "studentId": 1, "memoId": memo_id, "expectedDbGeneration": next_gen}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(
+            &window,
+            "list_student_memos",
+            json!({"classId": 1, "studentId": 1, "expectedDbGeneration": next_gen})
+        )
+        .unwrap()["items"]
+        .as_array()
+        .unwrap()
+        .len(),
+        0
+    );
 }
