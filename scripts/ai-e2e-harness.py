@@ -93,6 +93,10 @@ MOCK_TAURI_BRIDGE_JS = r"""
       { id: 5, class_id: 1, student_no: '20260105', name: '沈清晏', gender: '女', height: 155, eyesight: '近视', score_level: 'B', discipline: '优秀', notes: '', sort_no: 5, active: 1, remark: '' },
       { id: 6, class_id: 1, student_no: '20260106', name: '陆景行', gender: '男', height: 169, eyesight: '正常', score_level: 'D', discipline: '一般', notes: '', sort_no: 6, active: 1, remark: '' },
     ],
+    memos: [
+      { id: 1, class_id: 1, student_id: 2, category: 'seating', content: '视力复查后优先安排前两排观察', created_at: '2026-12-10 10:15:00' },
+    ],
+    nextMemoId: 2,
   };
 
   const makePositions = () => {
@@ -594,12 +598,32 @@ MOCK_TAURI_BRIDGE_JS = r"""
         return JSON.parse(JSON.stringify({ ...examPlan, evaluation: examStats(examPlan) }));
       case 'validate_exam_arrangement':
         return examStats(args.arrangement);
+      case 'list_student_memos':
+        return {
+          db_generation: 3,
+          items: state.memos.filter(m => m.class_id === args.classId && m.student_id === args.studentId),
+        };
+      case 'add_student_memo': {
+        const created = {
+          id: state.nextMemoId++,
+          class_id: args.classId,
+          student_id: args.studentId,
+          category: args.category,
+          content: String(args.content || '').trim(),
+          created_at: '2026-12-15 09:15:00',
+        };
+        state.memos.unshift(created);
+        return created;
+      }
+      case 'delete_student_memo':
+        state.memos = state.memos.filter(m => m.id !== args.memoId);
+        return null;
       case 'about_info':
         return {
           version: '0.1.12',
           platform: 'windows-x86_64',
           sqlite_version: '3.49.1',
-          schema_version: 6,
+          schema_version: 7,
           engine_version: 1,
           data_dir: '%APPDATA%\\com.classmatehub.desktop',
         };

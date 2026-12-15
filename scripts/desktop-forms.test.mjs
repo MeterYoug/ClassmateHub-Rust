@@ -49,6 +49,7 @@ const { default: GroupProjectionView } = await import('../src/GroupProjection.vu
 const { default: AppView } = await import('../src/App.vue?render')
 const { default: DashboardInsights } = await import('../src/DashboardInsights.vue')
 const { default: GlobalSearchDialog } = await import('../src/GlobalSearchDialog.vue')
+const { default: StudentMemoPanel } = await import('../src/StudentMemoPanel.vue')
 const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {} })
 globalThis.window = Object.assign(new EventTarget(), { atob, btoa, crypto })
 
@@ -2585,6 +2586,128 @@ test('dashboard insights and global search translation keys are complete across 
     .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
   const keys = [...new Set(sources.flatMap(source => [...source.matchAll(/\bt\(\s*'([^']+)'/gu)].map(match => match[1])))]
   keys.push('搜索关键字不能超过 64 个字符', '加载学情数据失败', '检索失败', '未找到对应学生记录', '该学生暂未在当前方案中入座')
+  for (const { id } of languages) {
+    setLocale(id)
+    if (id !== 'zh-Hans') {
+      assert.deepEqual(Object.keys(messages[id]).sort(), Object.keys(messages.en).sort())
+      for (const key of keys) assert.ok(messages[id][key], `${id}: ${key}`)
+    }
+  }
+})
+
+test('global search shortcut responds to Ctrl+F and Ctrl+K and blocks native find while locked', async t => {
+  t.after(() => clearMocks())
+  mockIPC(cmd => {
+    if (cmd === 'app_lock_status') return { enabled: true, locked: false, idle_timeout_minutes: 0 }
+    if (cmd === 'desktop_status') return '本地服务已连接'
+    if (cmd === 'dashboard_summary') return []
+    if (cmd === 'list_records') return []
+    return null
+  })
+  let state
+  const WrappedApp = { ...withTemplateState(App, s => { state = s }), render: () => null }
+  const host = renderer.createApp(WrappedApp)
+  host.mount({})
+  t.after(() => host.unmount())
+  await setImmediate()
+  await nextTick()
+
+  assert.equal(state.searchShortcutLabel, 'Ctrl+F')
+  assert.equal(state.searchOpen.value, false)
+
+  const makeKeyEvent = (code, key) => {
+    let prevented = false
+    return {
+      ctrlKey: true, metaKey: false, shiftKey: false, altKey: false,
+      repeat: false, isComposing: false, code, key,
+      preventDefault() { prevented = true },
+      get defaultPrevented() { return prevented },
+    }
+  }
+
+  const ctrlF = makeKeyEvent('KeyF', 'f')
+  state.globalSearchShortcut(ctrlF)
+  assert.equal(ctrlF.defaultPrevented, true)
+  assert.equal(state.searchOpen.value, true)
+
+  const ctrlK = makeKeyEvent('KeyK', 'k')
+  state.globalSearchShortcut(ctrlK)
+  assert.equal(ctrlK.defaultPrevented, true)
+  assert.equal(state.searchOpen.value, false)
+
+  state.appLock.value = { enabled: true, locked: true, idle_timeout_minutes: 0 }
+  await nextTick()
+  const lockedCtrlF = makeKeyEvent('KeyF', 'f')
+  state.globalSearchShortcut(lockedCtrlF)
+  assert.equal(lockedCtrlF.defaultPrevented, true)
+  assert.equal(state.searchOpen.value, false)
+})
+
+test('student memo panel loads, creates, deletes, wipes on conceal, and has complete 5-locale keys', async t => {
+  t.after(() => { clearMocks(); setLocale('zh-Hans') })
+  let nextId = 10
+  let store = [{ id: 1, class_id: 1, student_id: 2, category: 'seating', content: '视力近视靠前坐', created_at: '2026-12-15 08:00:00' }]
+  const originalConfirm = ElMessageBox.confirm
+  const originalSuccess = ElMessage.success
+  const originalError = ElMessage.error
+  ElMessageBox.confirm = async () => 'confirm'
+  ElMessage.success = () => {}
+  ElMessage.error = () => {}
+  t.after(() => {
+    ElMessageBox.confirm = originalConfirm
+    ElMessage.success = originalSuccess
+    ElMessage.error = originalError
+  })
+
+  mockIPC((cmd, args) => {
+    if (cmd === 'list_student_memos') return { db_generation: 5, items: [...store] }
+    if (cmd === 'add_student_memo') {
+      const created = { id: ++nextId, class_id: args.classId, student_id: args.studentId, category: args.category, content: args.content, created_at: '2026-12-15 09:00:00' }
+      store = [created, ...store]
+      return created
+    }
+    if (cmd === 'delete_student_memo') {
+      store = store.filter(item => item.id !== args.memoId)
+      return null
+    }
+    return null
+  })
+
+  const concealed = ref(false)
+  let state
+  const WrappedMemo = { ...withTemplateState(StudentMemoPanel, s => { state = s }), render: () => null }
+  const host = renderer.createApp({
+    setup() {
+      provide('workspaceConcealed', concealed)
+      return () => h(WrappedMemo, { classId: 1, studentId: 2, disabled: false })
+    },
+  })
+  host.mount({})
+  t.after(() => host.unmount())
+  await setImmediate()
+  await nextTick()
+
+  assert.equal(state.memos.value.length, 1)
+  state.category.value = 'care'
+  state.content.value = '期中后谈心沟通'
+  await state.addMemo()
+  assert.equal(state.memos.value.length, 2)
+  assert.equal(state.content.value, '')
+  assert.equal(state.memos.value[0].category, 'care')
+
+  await state.removeMemo(state.memos.value[0])
+  assert.equal(state.memos.value.length, 1)
+
+  state.content.value = '未提交草稿'
+  concealed.value = true
+  await nextTick()
+  assert.equal(state.memos.value.length, 0)
+  assert.equal(state.content.value, '')
+
+  const messages = JSON.parse(readFileSync(new URL('../src/locales/messages.json', import.meta.url), 'utf8'))
+  const source = readFileSync(new URL('../src/StudentMemoPanel.vue', import.meta.url), 'utf8')
+  const keys = [...new Set([...source.matchAll(/\bt\(\s*'([^']+)'/gu)].map(match => match[1]))]
+  keys.push('换座原因', '学业辅导', '谈心关怀', '其他', '保存学生档案后可在此记录换座原因、谈心关怀等跟进备忘。', '备份中有无效的学生跟进备忘记录')
   for (const { id } of languages) {
     setLocale(id)
     if (id !== 'zh-Hans') {

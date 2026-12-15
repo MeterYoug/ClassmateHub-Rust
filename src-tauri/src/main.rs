@@ -2,6 +2,7 @@
 
 mod database;
 mod dashboard_insights;
+mod student_memos;
 mod scores;
 mod score_analytics;
 mod spreadsheet;
@@ -330,7 +331,7 @@ fn lock_app(
 }
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, dashboard_insights::class_dashboard_insights, dashboard_insights::global_search, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, score_distribution, compare_exams, student_score_trend, list_review_students, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
+    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![desktop_status, dashboard_summary, dashboard_insights::class_dashboard_insights, dashboard_insights::global_search, student_memos::list_student_memos, student_memos::add_student_memo, student_memos::delete_student_memo, list_records, save_record, deactivate_records, save_layout, save_classroom_with_layout, copy_class, list_exams, save_exam, list_scores, score_distribution, compare_exams, student_score_trend, list_review_students, sync_score_levels, save_scores, remove_score, preview_scores, score_template, export_scores, export_records, preview_students, import_students, student_template, list_subject_templates, save_subject_template,
         plan_commands::inspect_plan_inputs, plan_commands::new_manual_plan, plan_commands::generate_plan, plan_commands::regenerate_plan, plan_commands::generate_rotation_plan, plan_commands::regenerate_rotation_plan, plan_commands::evaluate_rotation, plan_commands::adjust_plan, plan_commands::list_plans, plan_commands::open_plan, plan_commands::save_plan, plan_commands::save_active_plan, plan_commands::activate_plan, plan_commands::copy_plan, plan_commands::plan_export_sheet, plan_commands::export_plan_workbook, plan_commands::export_plan_image,
         recovery::recovery_status, recovery::export_backup, recovery::inspect_backup, recovery::apply_backup, recovery::discard_backup, recovery::retry_rollback,
         import_session::open_import_workbook, import_session::inspect_import_sheet, import_session::preview_mapped_import,

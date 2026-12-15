@@ -19,6 +19,7 @@ import {
 import { CopyDocument, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import LayoutEditor from './LayoutEditor.vue'
 import ExcelImportAssistant from './ExcelImportAssistant.vue'
+import StudentMemoPanel from './StudentMemoPanel.vue'
 import { classGrades, classSubjects, nextSchoolTerm, splitSubjects, subjectLabel, termLabel, terms } from './classOptions.js'
 import { downloadWorkbook } from './workbook.js'
 import { confirmAction, notifyError, notifySuccess, notifyWarning } from './ui.js'
@@ -52,6 +53,7 @@ const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
 const inlineLayout = ref(null)
+const studentMemoPanel = ref(null)
 const editorRevision = ref(0)
 const ruleType = ref('')
 const ruleStudents = ref([])
@@ -86,7 +88,8 @@ defineExpose({
     hasUnsavedDraft() ||
     !!importAssistant.value?.hasUnsavedChanges() ||
     !!positionForm.value ||
-    inlineLayout.value?.hasUnsavedChanges(),
+    inlineLayout.value?.hasUnsavedChanges() ||
+    !!studentMemoPanel.value?.hasUnsavedChanges(),
 })
 
 const text = (key, label, initial = '', meta = {}) => ({ key, label, initial, type: 'text', ...meta })
@@ -310,7 +313,7 @@ function draftSnapshot() {
 }
 
 function isBusy() {
-  return saving.value || !!inlineLayout.value?.isBusy() || !!importAssistant.value?.isBusy()
+  return saving.value || !!inlineLayout.value?.isBusy() || !!importAssistant.value?.isBusy() || !!studentMemoPanel.value?.isBusy()
 }
 
 function hasUnsavedDraft() {
@@ -319,7 +322,12 @@ function hasUnsavedDraft() {
 }
 
 async function canLeaveDraft() {
-  if (!hasUnsavedDraft() && !importAssistant.value?.hasUnsavedChanges() && !inlineLayout.value?.hasUnsavedChanges()) return true
+  if (
+    !hasUnsavedDraft() &&
+    !importAssistant.value?.hasUnsavedChanges() &&
+    !inlineLayout.value?.hasUnsavedChanges() &&
+    !studentMemoPanel.value?.hasUnsavedChanges()
+  ) return true
   return confirmAction('当前表单有未保存的修改，确定放弃吗？', {
     title: '放弃未保存修改',
     confirmText: '放弃',
@@ -1187,6 +1195,18 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           :disabled="saving || !form.active"
           inline
         />
+
+        <StudentMemoPanel
+          v-if="section === 'students' && form.id && classId"
+          :key="`memo-${classId}-${form.id}`"
+          ref="studentMemoPanel"
+          :class-id="Number(classId)"
+          :student-id="Number(form.id)"
+          :disabled="saving"
+        />
+        <p v-else-if="section === 'students' && !form.id" class="form-hint">
+          {{ t('保存学生档案后可在此记录换座原因、谈心关怀等跟进备忘。') }}
+        </p>
 
         <ElAlert
           v-if="section === 'rules' && ruleType === 'legacy'"
