@@ -786,6 +786,7 @@ function colMinWidth(field) {
   const map = {
     name: 130,
     student_no: 110,
+    height: 125,
     subjects: 200,
     config: 230,
     notes: 150,
@@ -973,9 +974,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           @selection-change="selection = $event"
         >
           <ElTableColumn type="selection" width="44" fixed="left" />
+          <ElTableColumn v-if="section === 'students'" prop="sort_no" :label="t('序号')" width="70" fixed="left" />
+          <ElTableColumn v-else type="index" :label="t('序号')" width="70" fixed="left" />
 
           <ElTableColumn
-            v-for="(field, index) in current.fields"
+            v-for="(field, index) in current.fields.filter(field => section !== 'students' || field.key !== 'sort_no')"
             :key="field.key"
             :label="t(field.label)"
             :min-width="colMinWidth(field)"
@@ -1395,6 +1398,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
         <ElTable :data="visiblePositions" border size="small" max-height="460" @selection-change="positionSelection = $event">
           <ElTableColumn type="selection" width="42" />
+          <ElTableColumn type="index" :label="t('序号')" width="70" />
           <ElTableColumn prop="row_number" :label="t('行号')" width="70" />
           <ElTableColumn prop="column_number" :label="t('列号')" width="70" />
           <ElTableColumn :label="t('类型')" width="90">

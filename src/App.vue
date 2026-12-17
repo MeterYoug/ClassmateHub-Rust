@@ -27,6 +27,7 @@ import LockScreen from './LockScreen.vue'
 import SecurityLock from './SecurityLock.vue'
 import DashboardInsights from './DashboardInsights.vue'
 import GlobalSearchDialog from './GlobalSearchDialog.vue'
+import { UiCard, UiPageTabs, UiSectionHeader, UiStatCard, UiTag, UiThemeSwitcher } from './components/ui/index.js'
 import { termLabel } from './classOptions.js'
 import { confirmAction, notifyError } from './ui.js'
 
@@ -67,16 +68,21 @@ let unlistenClose
 let closingPrompt = false
 
 const pages = [
-  { id: 'home', label: '工作台', icon: House },
-  { id: 'management', label: '基础资料', icon: FolderOpened },
-  { id: 'scores', label: '考试与成绩', icon: DataAnalysis },
-  { id: 'seating', label: '智能排座', icon: Grid },
-  { id: 'groups', label: '课堂分组', icon: User },
-  { id: 'examRooms', label: '考场编排', icon: Tickets },
-  { id: 'backup', label: '备份与恢复', icon: UploadFilled },
-  { id: 'ai', label: 'AI 设置', icon: Cpu },
-  { id: 'security', label: '应用锁', icon: Lock },
-  { id: 'about', label: '关于与更新', icon: InfoFilled },
+  { id: 'home', label: '工作台', icon: House, domain: 'teaching' },
+  { id: 'seating', label: '智能排座', icon: Grid, domain: 'teaching' },
+  { id: 'scores', label: '考试与成绩', icon: DataAnalysis, domain: 'teaching' },
+  { id: 'groups', label: '课堂分组', icon: User, domain: 'teaching' },
+  { id: 'examRooms', label: '考场编排', icon: Tickets, domain: 'teaching' },
+  { id: 'management', label: '基础资料', icon: FolderOpened, domain: 'archive' },
+  { id: 'backup', label: '备份与恢复', icon: UploadFilled, domain: 'archive' },
+  { id: 'ai', label: 'AI 设置', icon: Cpu, domain: 'archive' },
+  { id: 'security', label: '应用锁', icon: Lock, domain: 'archive' },
+  { id: 'about', label: '关于与更新', icon: InfoFilled, domain: 'archive' },
+]
+
+const navDomains = [
+  { id: 'teaching', label: '教学空间', items: pages.filter(item => item.domain === 'teaching') },
+  { id: 'archive', label: '档案与系统', items: pages.filter(item => item.domain === 'archive') },
 ]
 
 const managementSections = [
@@ -86,6 +92,21 @@ const managementSections = [
   { id: 'rules', label: '规则管理' },
   { id: 'relations', label: '学生关系管理' },
 ]
+
+const managementTabItems = computed(() =>
+  managementSections.map(section => ({ id: section.id, label: t(section.label) })),
+)
+
+const currentDomainLabel = computed(() => {
+  const active = pages.find(item => item.id === page.value)
+  return active?.domain === 'archive' ? '档案与系统' : '教学空间'
+})
+
+const readinessTone = computed(() => {
+  if (readiness.value.tagType === 'success') return 'ok'
+  if (readiness.value.tagType === 'warning') return 'warn'
+  return 'theme'
+})
 
 const steps = [
   { index: '01', title: '班级', description: '设置年级、学期和默认科目', target: 'management', section: 'classes' },
@@ -434,63 +455,42 @@ onBeforeUnmount(() => {
     >
       <aside class="sidebar">
         <div class="brand">
-          <span class="brand-icon">班</span>
-          <span>班伴<small>CLASSMATE HUB</small></span>
+          <span class="brand-icon is-grid" aria-hidden="true">
+            <i></i><i></i><i></i><i></i>
+          </span>
+          <span>{{ t('班伴') }}<small>CLASSMATE HUB</small></span>
         </div>
-        <div class="nav-label">{{ t('工作空间') }}</div>
+
         <nav class="workspace-nav" :aria-label="t('工作空间')">
-          <template v-for="item in pages" :key="item.id">
-            <button
-              v-if="item.id === 'management'"
-              type="button"
-              class="nav-item nav-group"
-              aria-controls="management-navigation"
-              :aria-expanded="page === 'management'"
-              :disabled="navigationBlocked"
-              @click="navigate('management', managementSection)"
-            >
-              <span class="nav-group-left">
-                <ElIcon class="nav-icon" :size="16"><component :is="item.icon" /></ElIcon>
-                <span>{{ t(item.label) }}</span>
-              </span>
-              <span class="nav-chevron" aria-hidden="true"></span>
-            </button>
-            <button
-              v-else
-              type="button"
-              class="nav-item"
-              :aria-current="page === item.id ? 'page' : undefined"
-              :disabled="navigationBlocked"
-              @click="navigate(item.id)"
-            >
-              <ElIcon class="nav-icon" :size="16"><component :is="item.icon" /></ElIcon>
-              <span>{{ t(item.label) }}</span>
-            </button>
-            <div
-              v-if="item.id === 'management'"
-              v-show="page === 'management'"
-              id="management-navigation"
-              class="nav-children"
-            >
+          <div v-for="domain in navDomains" :key="domain.id" class="nav-domain">
+            <div class="nav-label">{{ t(domain.label) }}</div>
+            <div class="nav-domain-list">
               <button
-                v-for="section in managementSections"
-                :key="section.id"
+                v-for="item in domain.items"
+                :key="item.id"
                 type="button"
                 class="nav-item"
-                :aria-current="page === 'management' && managementSection === section.id ? 'page' : undefined"
+                :aria-current="page === item.id ? 'page' : undefined"
                 :disabled="navigationBlocked"
-                @click="navigate('management', section.id)"
+                @click="item.id === 'management' ? navigate('management', managementSection) : navigate(item.id)"
               >
-                {{ t(section.label) }}
+                <ElIcon class="nav-icon" :size="16"><component :is="item.icon" /></ElIcon>
+                <span>{{ t(item.label) }}</span>
               </button>
             </div>
-          </template>
+          </div>
         </nav>
+
+        <div class="sidebar-footer">
+          <UiThemeSwitcher mode="compact" :disabled="navigationBlocked" />
+        </div>
       </aside>
 
       <div class="workspace-column">
         <header class="topbar">
           <div class="topbar-title">
+            <span class="topbar-crumb">{{ t(currentDomainLabel) }}</span>
+            <span class="topbar-sep" aria-hidden="true">/</span>
             <h1>{{ t(currentTopbar.title) }}</h1>
             <span v-if="currentTopbar.subtitle" class="topbar-subtitle">{{ t(currentTopbar.subtitle) }}</span>
           </div>
@@ -548,6 +548,15 @@ onBeforeUnmount(() => {
             </ElSelect>
           </div>
         </header>
+
+        <UiPageTabs
+          v-if="page === 'management'"
+          :model-value="managementSection"
+          :items="managementTabItems"
+          :disabled="navigationBlocked"
+          :aria-label="t('基础资料')"
+          @select="sectionId => navigate('management', sectionId)"
+        />
 
         <main ref="main" class="main">
           <Management
@@ -610,20 +619,13 @@ onBeforeUnmount(() => {
             @recovery-changed="handleRecoveryChanged"
           />
           <section v-else class="content">
-            <div class="hero">
+            <UiCard variant="tinted" padding="lg" class="hero">
               <div class="hero-body">
                 <div class="hero-top">
-                  <ElTag :type="readiness.tagType" effect="dark" round>{{ t(readiness.tagLabel) }}</ElTag>
+                  <UiTag :tone="readinessTone" dot>{{ t(readiness.tagLabel) }}</UiTag>
                 </div>
                 <h2>{{ localizeMessage(readiness.title) }}</h2>
                 <p class="hero-desc">{{ localizeMessage(readiness.description) }}</p>
-                <div v-if="dashboardClass" class="hero-metrics">
-                  <span class="metric-chip"><strong>{{ dashboardClass.students }}</strong>{{ t('名学生') }}</span>
-                  <span class="metric-chip"><strong>{{ dashboardClass.max_seats }}</strong>{{ t('最大座位数') }}</span>
-                  <span class="metric-chip"><strong>{{ dashboardClass.layouts }}</strong>{{ t('可用布局') }}</span>
-                  <span class="metric-chip"><strong>{{ dashboardClass.exams }}</strong>{{ t('次考试') }}</span>
-                  <span class="metric-chip"><strong>{{ dashboardClass.plans }}</strong>{{ t('份方案') }}</span>
-                </div>
                 <div class="hero-actions">
                   <ElButton type="primary" size="large" @click="readiness.ctaTarget()">
                     {{ t(readiness.ctaLabel) }}
@@ -639,6 +641,29 @@ onBeforeUnmount(() => {
                   </ElButton>
                 </div>
               </div>
+            </UiCard>
+
+            <div v-if="dashboardClass" class="hero-kpi-grid">
+              <UiStatCard
+                :label="t('在用学生')"
+                :value="dashboardClass.students"
+                :hint="`${dashboardClass.students} ${t('名学生')}`"
+              />
+              <UiStatCard
+                :label="t('最大座位数')"
+                :value="dashboardClass.max_seats"
+                :hint="`${dashboardClass.layouts} ${t('个可用布局')}`"
+              />
+              <UiStatCard
+                :label="t('考试记录')"
+                :value="dashboardClass.exams"
+                :hint="`${dashboardClass.exams} ${t('次考试')}`"
+              />
+              <UiStatCard
+                :label="t('排座方案')"
+                :value="dashboardClass.plans"
+                :hint="`${dashboardClass.rules} ${t('条规则')}`"
+              />
             </div>
 
             <DashboardInsights
@@ -652,48 +677,48 @@ onBeforeUnmount(() => {
               @generation-update="dbGeneration = $event"
             />
 
-            <div class="section-heading">
-              <h2>{{ t('排座准备流程') }}</h2>
-              <span>{{ t('按步骤补齐资料，点击卡片直达对应模块') }}</span>
-            </div>
-
-            <ol class="steps">
-              <li v-for="step in steps" :key="step.title" class="step-card">
-                <button type="button" class="dashboard-step" @click="navigate(step.target, step.section)">
-                  <div class="step-head">
-                    <span class="step-index">
-                      <span class="step-badge">{{ step.index }}</span>
-                      {{ t(step.title) }}
-                    </span>
-                    <ElTag
-                      v-if="step.count"
-                      size="small"
-                      :type="dashboardClass?.[step.count] ? 'success' : 'info'"
-                      effect="light"
-                      round
-                    >
-                      {{ dashboardClass?.[step.count] ? t('已就绪') : t('待准备') }}
-                    </ElTag>
-                    <ElTag
-                      v-else
-                      size="small"
-                      :type="classes.length ? 'success' : 'warning'"
-                      effect="light"
-                      round
-                    >
-                      {{ classes.length ? t('{0} 个班级', classes.length) : t('待创建') }}
-                    </ElTag>
-                  </div>
-                  <span class="step-desc">{{ t(step.description) }}</span>
-                  <div class="step-foot">
-                    <span v-if="step.count && dashboardClass">{{ t('当前：') }}{{ dashboardClass[step.count] }} {{ t(step.unit) }}</span>
-                    <span v-else-if="!step.count">{{ t('管理学期、年级与科目') }}</span>
-                    <span v-else>{{ t('请先创建班级') }}</span>
-                    <span>{{ t('前往 →') }}</span>
-                  </div>
-                </button>
-              </li>
-            </ol>
+            <UiCard padding="md" class="prep-ruler-card">
+              <UiSectionHeader
+                :title="t('排座准备流程')"
+                :subtitle="t('按步骤补齐资料，点击卡片直达对应模块')"
+              />
+              <ol class="steps">
+                <li v-for="step in steps" :key="step.title" class="step-card">
+                  <button type="button" class="dashboard-step" @click="navigate(step.target, step.section)">
+                    <div class="step-track">
+                      <i
+                        class="step-dot"
+                        :class="{ ready: step.count ? !!dashboardClass?.[step.count] : !!classes.length }"
+                        aria-hidden="true"
+                      ></i>
+                      <i class="step-line" aria-hidden="true"></i>
+                    </div>
+                    <div class="step-head">
+                      <span class="step-index">{{ t(step.title) }}</span>
+                      <UiTag
+                        v-if="step.count"
+                        :tone="dashboardClass?.[step.count] ? 'ok' : 'neutral'"
+                      >
+                        {{ dashboardClass?.[step.count] ? t('已就绪') : t('待准备') }}
+                      </UiTag>
+                      <UiTag
+                        v-else
+                        :tone="classes.length ? 'theme' : 'warn'"
+                      >
+                        {{ classes.length ? t('{0} 个班级', classes.length) : t('待创建') }}
+                      </UiTag>
+                    </div>
+                    <span class="step-desc">{{ t(step.description) }}</span>
+                    <div class="step-foot">
+                      <span v-if="step.count && dashboardClass">{{ dashboardClass[step.count] }} {{ t(step.unit) }}</span>
+                      <span v-else-if="!step.count">{{ t('管理学期、年级与科目') }}</span>
+                      <span v-else>{{ t('请先创建班级') }}</span>
+                      <span class="step-arrow">{{ t('前往 →') }}</span>
+                    </div>
+                  </button>
+                </li>
+              </ol>
+            </UiCard>
           </section>
         </main>
       </div>

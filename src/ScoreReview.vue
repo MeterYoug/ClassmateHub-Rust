@@ -312,12 +312,14 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
           <div class="review-scroll">
             <table>
               <thead><tr>
+                <th scope="col">{{ t('序号') }}</th>
                 <th scope="col">{{ t('学号') }}</th><th scope="col">{{ t('姓名') }}</th>
                 <th scope="col">{{ baseExam.name }}</th><th scope="col">{{ targetExam.name }}</th>
                 <th scope="col">{{ t('分差') }}</th><th scope="col">{{ t('得分率变化') }}</th><th scope="col">{{ t('名次变化') }}</th>
               </tr></thead>
               <tbody>
-                <tr v-for="row in comparedRows" :key="row.student_id">
+                <tr v-for="(row, index) in comparedRows" :key="row.student_id">
+                  <td>{{ index + 1 }}</td>
                   <td>{{ row.student_no }}</td>
                   <th scope="row">{{ row.name }} <small v-if="!row.active">{{ t('停用') }}</small></th>
                   <td v-for="side in ['base', 'target']" :key="side">
@@ -386,10 +388,12 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
         <div class="review-scroll">
           <table>
             <thead><tr>
+              <th scope="col">{{ t('序号') }}</th>
               <th v-for="label in ['考试日期', '考试', '状态', '实得分／满分', '得分率', '班均分', '名次／参考人数', '等级']" :key="label" scope="col">{{ t(label) }}</th>
             </tr></thead>
             <tbody>
-              <tr v-for="point in trend.points" :key="point.exam_id">
+              <tr v-for="(point, index) in trend.points" :key="point.exam_id">
+                <td>{{ index + 1 }}</td>
                 <td>{{ point.exam_date || noValue }}</td><th scope="row">{{ point.exam_name }}</th>
                 <td>
                   {{ statusLabel(point.status) }} <small v-if="point.is_partial_total">{{ t('部分总分') }}</small>
@@ -414,40 +418,40 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
 .review-views, .review-controls, .review-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .review-views button, .review-controls select, .review-controls input {
   padding: 7px 10px;
-  border: 1px solid #bdcbc6;
-  border-radius: 6px;
-  background: #fff;
-  color: #243a33;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
   font: inherit;
 }
 .review-views button { cursor: pointer; }
-.review-views button[aria-pressed="true"] { border-color: #1d6d59; background: #e1f2ec; color: #155141; }
+.review-views button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 600; }
 .review-controls label { display: flex; align-items: center; gap: 8px; }
 .review-controls select { max-width: 270px; }
 .review-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
-.review-metrics > div { display: grid; gap: 5px; align-content: start; padding: 12px; background: #f2f7f5; border-radius: 8px; }
-.review-metrics strong { font-size: 20px; color: #194c3d; }
-.review-metrics small, .review-bands small, td small, th small { color: #50665e; }
-.review-empty, .review-alert { padding: 12px 16px; margin: 0; border-radius: 8px; }
-.review-empty { background: #f2f7f5; }
-.review-alert { background: #fff2dc; color: #744009; }
+.review-metrics > div { display: grid; gap: 5px; align-content: start; padding: 12px; background: var(--bg-subtle); border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); }
+.review-metrics strong { font-size: var(--fs-display); color: var(--primary); }
+.review-metrics small, .review-bands small, td small, th small { color: var(--ink-muted); }
+.review-empty, .review-alert { padding: 12px 16px; margin: 0; border-radius: var(--radius-sm); }
+.review-empty { background: var(--bg-subtle); }
+.review-alert { background: var(--status-warn-bg); color: var(--status-warn); }
 ul.review-alert { padding-inline-start: 32px; }
-.score-review h3 { margin: 0; font-size: 16px; }
+.score-review h3 { margin: 0; font-size: var(--fs-body); font-weight: 600; }
 .review-bands, .review-grades { list-style: none; margin: 0; padding: 0; }
 .review-bands li { display: grid; grid-template-columns: 100px 105px minmax(20px, 1fr) 145px; align-items: center; gap: 8px; margin-block: 6px; }
 .review-grades { display: flex; gap: 8px; flex-wrap: wrap; }
-.review-grades li { background: #e1f2ec; border-radius: 5px; padding: 4px 10px; }
-.review-bar { background: #e8efec; height: 12px; border-radius: 6px; overflow: hidden; }
-.review-bar > div { background: #1d6d59; height: 100%; }
+.review-grades li { background: var(--primary-tint); color: var(--primary); border-radius: 6px; padding: 4px 10px; font-weight: 500; }
+.review-bar { background: var(--bg-subtle); height: 10px; border-radius: 999px; overflow: hidden; }
+.review-bar > div { background: var(--primary-grad); height: 100%; border-radius: 999px; }
 .review-scroll { overflow-x: auto; }
 .review-scroll table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-.review-scroll th, .review-scroll td { padding: 8px 10px; text-align: start; border-bottom: 1px solid #dce5e2; }
-.review-scroll thead th { background: #f2f7f5; }
+.review-scroll th, .review-scroll td { padding: 9px 10px; text-align: start; border-bottom: 1px solid var(--border-hairline); }
+.review-scroll thead th { background: var(--bg-table-head); color: var(--ink-secondary); }
 .review-scroll td small { display: block; }
-.review-scroll svg text { font-size: 12px; fill: #3d544c; }
+.review-scroll svg text { font-size: var(--fs-meta); fill: var(--ink-secondary); }
 .student-rate, .class-rate { fill: none; stroke-width: 2; }
-.student-rate { stroke: #1d6d59; }
-.class-rate { stroke: #8a4a11; stroke-dasharray: 6 4; }
-.review-legend span::before { content: ''; display: inline-block; width: 20px; margin-right: 5px; vertical-align: middle; border-top: 2px solid #1d6d59; }
-.review-legend span + span::before { border-top: 2px dashed #8a4a11; }
+.student-rate { stroke: var(--primary); }
+.class-rate { stroke: var(--status-warn); stroke-dasharray: 6 4; }
+.review-legend span::before { content: ''; display: inline-block; width: 20px; margin-right: 5px; vertical-align: middle; border-top: 2px solid var(--primary); }
+.review-legend span + span::before { border-top: 2px dashed var(--status-warn); }
 </style>

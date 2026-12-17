@@ -49,6 +49,7 @@ const importCommitting = computed(() => !!importAssistant.value?.isBusy())
 const exportByStudentNo = ref(false)
 const scoreSearch = ref('')
 const levelFilter = ref('')
+const scoreSort = ref({ prop: 'total_score', order: 'descending' })
 const saving = ref(false)
 const scoreDraft = ref(null)
 const scoreSnapshot = ref(null)
@@ -137,8 +138,22 @@ const filteredRows = computed(() => {
         (!levelFilter.value || row.total_grade === levelFilter.value) &&
         (!query || row.student_no.toLowerCase().includes(query) || row.name.toLowerCase().includes(query)),
     )
-    .sort((left, right) => (left.total_rank ?? Infinity) - (right.total_rank ?? Infinity))
+    .sort((left, right) => {
+      const { prop, order } = scoreSort.value
+      const value = row => prop.startsWith('subject_')
+        ? row.details.find(detail => String(detail.subject_id) === prop.slice(8) && detail.status !== 'absent')?.score
+        : row[prop]
+      const a = value(left)
+      const b = value(right)
+      if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1
+      const comparison = typeof a === 'string' ? a.localeCompare(b, 'zh-CN', { numeric: true }) : a - b
+      return order === 'ascending' ? comparison : -comparison
+    })
 })
+
+function changeScoreSort({ prop, order }) {
+  scoreSort.value = { prop: prop || 'total_score', order: order || 'descending' }
+}
 
 const scoredCount = computed(() => rows.value.filter(row => row.details.length > 0).length)
 const initialForm = ref('')
@@ -699,9 +714,10 @@ onMounted(() => {
                 </span>
               </div>
 
-              <ElTable :data="filteredRows" border stripe :empty-text="t('当前筛选条件下暂无学生记录')">
-                <ElTableColumn prop="student_no" :label="t('学号')" width="110" fixed="left" />
-                <ElTableColumn :label="t('姓名')" width="110" fixed="left">
+              <ElTable :key="activeExam.id" :data="filteredRows" border stripe :default-sort="{ prop: 'total_score', order: 'descending' }" :empty-text="t('当前筛选条件下暂无学生记录')" @sort-change="changeScoreSort">
+                <ElTableColumn type="index" :label="t('序号')" width="70" fixed="left" />
+                <ElTableColumn prop="student_no" :label="t('学号')" width="110" fixed="left" sortable="custom" :sort-orders="['descending', 'ascending']" />
+                <ElTableColumn prop="name" :label="t('姓名')" width="110" fixed="left" sortable="custom" :sort-orders="['descending', 'ascending']">
                   <template #default="{ row }">
                     <span>{{ row.name }}</span>
                     <ElTag v-if="!row.active" size="small" type="info" style="margin-left: 4px">{{ t('停用') }}</ElTag>
@@ -711,8 +727,11 @@ onMounted(() => {
                 <ElTableColumn
                   v-for="subject in activeExam.subjects"
                   :key="subject.id"
+                  :prop="`subject_${subject.id}`"
                   :label="`${subjectLabel(subject.name)} (${money(subject.full_score)})`"
-                  min-width="116"
+                  min-width="150"
+                  sortable="custom"
+                  :sort-orders="['descending', 'ascending']"
                 >
                   <template #default="{ row }">
                     <template v-if="detailFor(row, subject.id)">
@@ -728,7 +747,7 @@ onMounted(() => {
                   </template>
                 </ElTableColumn>
 
-                <ElTableColumn :label="t('总分')" width="88">
+                <ElTableColumn prop="total_score" :label="t('总分')" width="110" sortable="custom" :sort-orders="['descending', 'ascending']">
                   <template #default="{ row }">
                     <strong>{{ money(row.total_score) }}</strong>
                   </template>
@@ -825,6 +844,7 @@ onMounted(() => {
               <span class="form-hint">{{ t('新建考试时会按班级的学段和年级自动匹配对应科目的默认满分。') }}</span>
             </div>
             <ElTable :data="templates" border :empty-text="t('暂无科目模板')">
+              <ElTableColumn type="index" :label="t('序号')" width="70" />
               <ElTableColumn :label="t('科目名称')" min-width="140">
                 <template #default="{ row }">{{ subjectLabel(row.name) }}</template>
               </ElTableColumn>
@@ -1138,13 +1158,13 @@ onMounted(() => {
 }
 
 .score-sub {
-  font-size: 11px;
-  color: #70857e;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .unentered {
-  font-size: 12px;
-  color: #a3b3ad;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .io-grid {
@@ -1155,9 +1175,9 @@ onMounted(() => {
 
 .io-card {
   padding: 18px;
-  background: #f8fbfa;
-  border: 1px solid #e6efeb;
-  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1165,7 +1185,8 @@ onMounted(() => {
 
 .io-card h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-body);
+  font-weight: 600;
 }
 
 .io-controls {
@@ -1178,16 +1199,16 @@ onMounted(() => {
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  background: #f8fbfa;
-  border: 1px solid #e8f0ed;
-  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
 }
 
 .subject-meta {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 13px;
+  font-size: var(--fs-meta);
 }
 
 .subject-input-group {
@@ -1205,8 +1226,8 @@ onMounted(() => {
   display: grid;
   gap: 8px;
   padding: 12px;
-  background: #f7faf9;
-  border-radius: 8px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .threshold-grid {
@@ -1219,7 +1240,7 @@ onMounted(() => {
   display: grid;
   gap: 10px;
   padding-top: 8px;
-  border-top: 1px solid #ebf1ef;
+  border-top: 1px solid var(--border-hairline);
 }
 
 .subjects-head {
@@ -1255,8 +1276,8 @@ onMounted(() => {
 }
 
 .subject-row-head {
-  font-size: 12px;
-  color: #6b8079;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
   padding: 0 2px;
 }
 

@@ -1,0 +1,519 @@
+/* ============================================================================
+   ClassmateHub Design Tokens & Multi-Skin Theme Engine
+   - Strictly 2 font families (system UI + tabular-nums) & 3 font size steps:
+     --fs-display: 22px | --fs-body: 14px | --fs-meta: 12px
+   - Flat, clean surfaces (no gradients, glow shadows, or bouncy hover motion).
+   - 4 Full-Spectrum Skins driven by [data-theme]:
+     violet (default) | azure | cobalt | emerald
+   ============================================================================ */
+
+:root {
+  /* Typographic System (2 families max, 3 size levels strictly) */
+  --font-sans: "Inter", "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  --el-font-family: var(--font-sans);
+
+  --fs-display: 22px;
+  --fs-body: 14px;
+  --fs-meta: 12px;
+
+  /* Geometry */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --sidebar-w: 228px;
+  --topbar-h: 58px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Shared Semantic Status Colors */
+  --status-ok: #15803D;
+  --status-ok-hover: #166534;
+  --status-ok-bg: #EAFBF0;
+  --status-ok-border: #BCEFD0;
+  --status-warn: #B45309;
+  --status-warn-hover: #92400E;
+  --status-warn-bg: #FFF5E5;
+  --status-warn-border: #F6D8A8;
+  --status-danger: #DC2626;
+  --status-danger-hover: #B91C1C;
+  --status-danger-bg: #FEEFEF;
+  --status-danger-border: #F8C9C9;
+  --status-info: #2563EB;
+  --status-info-bg: #EDF4FF;
+  --status-info-border: #C4DBFE;
+
+  /* Seat Micro-Badge Harmonized Accents */
+  --gender-boy: #2563EB;
+  --gender-boy-bg: #EDF4FF;
+  --gender-girl: #B8426B;
+  --gender-girl-bg: #FDF0F5;
+}
+
+:root:lang(zh-Hant) {
+  --el-font-family: "Inter", "Microsoft JhengHei UI", "PingFang TC", sans-serif;
+}
+
+:root:lang(ja) {
+  --el-font-family: "Inter", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+}
+
+:root:lang(ko) {
+  --el-font-family: "Inter", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
+/* ============================================================================
+   SKIN 1 (DEFAULT): 鸢尾电紫 Violet Indigo
+   ============================================================================ */
+:root,
+:root[data-theme="violet"] {
+  --primary: #5243E8;
+  --primary-hover: #4334D6;
+  --primary-dark: #3728BF;
+  --primary-grad: #5243E8;
+  --primary-tint: #F0EEFF;
+  --primary-tint-strong: #E4E0FF;
+  --primary-border: #CFC8FC;
+  --primary-shadow: none;
+  --focus-ring: 0 0 0 2px rgba(82, 67, 232, 0.16);
+
+  --bg-canvas: #F7F7FC;
+  --bg-sidebar: #F4F2FC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3F2FA;
+  --bg-hover: #ECEAF8;
+  --bg-table-head: #F5F4FC;
+  --lock-bg: #2E2485;
+
+  --border-hairline: #E7E5F4;
+  --border-strong: #D3CFE8;
+  --card-shadow: none;
+
+  --ink-primary: #1B1936;
+  --ink-secondary: #565374;
+  --ink-muted: #8480A3;
+
+  --nav-active-bg: #5243E8;
+  --nav-active-ink: #FFFFFF;
+  --nav-active-shadow: none;
+  --nav-active-bar: transparent;
+
+  --el-color-primary: #5243E8;
+  --el-color-primary-light-3: #7D72F0;
+  --el-color-primary-light-5: #A29AF5;
+  --el-color-primary-light-7: #C5C0FA;
+  --el-color-primary-light-8: #DAD6FC;
+  --el-color-primary-light-9: #F0EEFF;
+  --el-color-primary-dark-2: #3F31CA;
+}
+
+/* ============================================================================
+   SKIN 2: 晴空天蓝 Azure Sky
+   ============================================================================ */
+:root[data-theme="azure"] {
+  --primary: #256FF4;
+  --primary-hover: #1A5CD9;
+  --primary-dark: #154BB5;
+  --primary-grad: #256FF4;
+  --primary-tint: #EAF3FF;
+  --primary-tint-strong: #D9E9FF;
+  --primary-border: #BDD7FE;
+  --primary-shadow: none;
+  --focus-ring: 0 0 0 2px rgba(37, 111, 244, 0.16);
+
+  --bg-canvas: #F4F8FD;
+  --bg-sidebar: #EFF5FD;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F0F5FC;
+  --bg-hover: #E6EFFB;
+  --bg-table-head: #F3F7FD;
+  --lock-bg: #1B4696;
+
+  --border-hairline: #E3ECF7;
+  --border-strong: #C9D8EC;
+  --card-shadow: none;
+
+  --ink-primary: #14233C;
+  --ink-secondary: #4E607A;
+  --ink-muted: #7D90AA;
+
+  --nav-active-bg: #256FF4;
+  --nav-active-ink: #FFFFFF;
+  --nav-active-shadow: none;
+  --nav-active-bar: transparent;
+
+  --el-color-primary: #256FF4;
+  --el-color-primary-light-3: #5A96F8;
+  --el-color-primary-light-5: #8AB6FA;
+  --el-color-primary-light-7: #B9D4FC;
+  --el-color-primary-light-8: #D1E3FD;
+  --el-color-primary-light-9: #EAF3FF;
+  --el-color-primary-dark-2: #1A5CD9;
+}
+
+/* ============================================================================
+   SKIN 3: 钴蓝极简 Clean Cobalt
+   ============================================================================ */
+:root[data-theme="cobalt"] {
+  --primary: #2563EB;
+  --primary-hover: #1D4ED8;
+  --primary-dark: #1E40AF;
+  --primary-grad: #2563EB;
+  --primary-tint: #EEF4FF;
+  --primary-tint-strong: #DCE9FF;
+  --primary-border: #C3D8FD;
+  --primary-shadow: none;
+  --focus-ring: 0 0 0 2px rgba(37, 99, 235, 0.16);
+
+  --bg-canvas: #F8FAFC;
+  --bg-sidebar: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --bg-hover: #E9EFF6;
+  --bg-table-head: #F8FAFC;
+  --lock-bg: #1E3A8A;
+
+  --border-hairline: #E6ECF2;
+  --border-strong: #CBD5E1;
+  --card-shadow: none;
+
+  --ink-primary: #0F172A;
+  --ink-secondary: #475569;
+  --ink-muted: #7C8CA1;
+
+  --nav-active-bg: #EEF4FF;
+  --nav-active-ink: #2563EB;
+  --nav-active-shadow: none;
+  --nav-active-bar: #2563EB;
+
+  --el-color-primary: #2563EB;
+  --el-color-primary-light-3: #5B8CF2;
+  --el-color-primary-light-5: #89AFF6;
+  --el-color-primary-light-7: #B9D1FA;
+  --el-color-primary-light-8: #D1E1FC;
+  --el-color-primary-light-9: #EEF4FF;
+  --el-color-primary-dark-2: #1D4ED8;
+}
+
+/* ============================================================================
+   SKIN 4: 清翠松青 Refreshed Emerald
+   ============================================================================ */
+:root[data-theme="emerald"] {
+  --primary: #148263;
+  --primary-hover: #0E694F;
+  --primary-dark: #0A543F;
+  --primary-grad: #148263;
+  --primary-tint: #EAF7F2;
+  --primary-tint-strong: #D7EFE6;
+  --primary-border: #B6DFCF;
+  --primary-shadow: none;
+  --focus-ring: 0 0 0 2px rgba(20, 130, 99, 0.16);
+
+  --bg-canvas: #F4F9F7;
+  --bg-sidebar: #EEF6F2;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EFF6F3;
+  --bg-hover: #E5F1EC;
+  --bg-table-head: #F3F9F6;
+  --lock-bg: #124D3C;
+
+  --border-hairline: #E2EEE9;
+  --border-strong: #C5DBD2;
+  --card-shadow: none;
+
+  --ink-primary: #132A24;
+  --ink-secondary: #4B675E;
+  --ink-muted: #7C968E;
+
+  --nav-active-bg: #148263;
+  --nav-active-ink: #FFFFFF;
+  --nav-active-shadow: none;
+  --nav-active-bar: transparent;
+
+  --el-color-primary: #148263;
+  --el-color-primary-light-3: #4BA38A;
+  --el-color-primary-light-5: #7CC0AC;
+  --el-color-primary-light-7: #AEDACE;
+  --el-color-primary-light-8: #CBE8DF;
+  --el-color-primary-light-9: #EAF7F2;
+  --el-color-primary-dark-2: #0E694F;
+}
+
+/* ============================================================================
+   UNIFIED ALIASES & ELEMENT PLUS DYNAMIC MAPPING
+   ============================================================================ */
+:root {
+  --brand-primary: var(--primary);
+  --brand-primary-hover: var(--primary-hover);
+  --brand-soft: var(--primary-tint);
+  --brand-border: var(--border-hairline);
+  --text-main: var(--ink-primary);
+  --text-muted: var(--ink-secondary);
+
+  --el-text-color-primary: var(--ink-primary);
+  --el-text-color-regular: var(--ink-secondary);
+  --el-text-color-secondary: var(--ink-muted);
+  --el-text-color-placeholder: var(--ink-muted);
+  --el-border-color: var(--border-strong);
+  --el-border-color-light: var(--border-hairline);
+  --el-border-color-lighter: var(--border-hairline);
+  --el-fill-color-light: var(--bg-subtle);
+  --el-fill-color-lighter: var(--bg-canvas);
+  --el-fill-color-blank: var(--bg-surface);
+  --el-bg-color: var(--bg-surface);
+  --el-bg-color-page: var(--bg-canvas);
+
+  --el-color-success: var(--status-ok);
+  --el-color-success-light-9: var(--status-ok-bg);
+  --el-color-warning: var(--status-warn);
+  --el-color-warning-light-9: var(--status-warn-bg);
+  --el-color-danger: var(--status-danger);
+  --el-color-danger-light-9: var(--status-danger-bg);
+  --el-color-info: var(--ink-secondary);
+  --el-color-info-light-9: var(--bg-subtle);
+}
+
+/* ============================================================================
+   ELEMENT PLUS BUTTONS: STRICT CONTRAST & ZERO BROKEN PLAIN/TEXT OVERRIDES
+   - Solid filled buttons (primary/success/warning/danger): solid flat fill + #FFFFFF text
+   - Plain buttons: soft tint fill + dark semantic text; solid fill + #FFFFFF text on hover
+   - Link / Text buttons: transparent background + clear semantic text
+   ============================================================================ */
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text):hover,
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text):focus-visible {
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+  color: #ffffff;
+}
+
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text).is-disabled,
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text):disabled {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  opacity: 0.45;
+}
+
+.el-button--success:not(.is-plain):not(.is-link):not(.is-text) {
+  background-color: var(--status-ok);
+  border-color: var(--status-ok);
+  color: #ffffff;
+}
+
+.el-button--success:not(.is-plain):not(.is-link):not(.is-text):hover,
+.el-button--success:not(.is-plain):not(.is-link):not(.is-text):focus-visible {
+  background-color: var(--status-ok-hover);
+  border-color: var(--status-ok-hover);
+  color: #ffffff;
+}
+
+.el-button--warning:not(.is-plain):not(.is-link):not(.is-text) {
+  background-color: var(--status-warn);
+  border-color: var(--status-warn);
+  color: #ffffff;
+}
+
+.el-button--warning:not(.is-plain):not(.is-link):not(.is-text):hover,
+.el-button--warning:not(.is-plain):not(.is-link):not(.is-text):focus-visible {
+  background-color: var(--status-warn-hover);
+  border-color: var(--status-warn-hover);
+  color: #ffffff;
+}
+
+.el-button--danger:not(.is-plain):not(.is-link):not(.is-text) {
+  background-color: var(--status-danger);
+  border-color: var(--status-danger);
+  color: #ffffff;
+}
+
+.el-button--danger:not(.is-plain):not(.is-link):not(.is-text):hover,
+.el-button--danger:not(.is-plain):not(.is-link):not(.is-text):focus-visible {
+  background-color: var(--status-danger-hover);
+  border-color: var(--status-danger-hover);
+  color: #ffffff;
+}
+
+/* Plain buttons (soft tint bg + crisp color text; solid bg + #FFFFFF on hover) */
+.el-button--primary.is-plain {
+  background-color: var(--primary-tint);
+  border-color: var(--primary-border);
+  color: var(--primary);
+}
+
+.el-button--primary.is-plain:hover:not(:disabled),
+.el-button--primary.is-plain:focus-visible:not(:disabled) {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.el-button--success.is-plain {
+  background-color: var(--status-ok-bg);
+  border-color: var(--status-ok-border);
+  color: var(--status-ok);
+}
+
+.el-button--success.is-plain:hover:not(:disabled),
+.el-button--success.is-plain:focus-visible:not(:disabled) {
+  background-color: var(--status-ok);
+  border-color: var(--status-ok);
+  color: #ffffff;
+}
+
+.el-button--warning.is-plain {
+  background-color: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
+  color: var(--status-warn);
+}
+
+.el-button--warning.is-plain:hover:not(:disabled),
+.el-button--warning.is-plain:focus-visible:not(:disabled) {
+  background-color: var(--status-warn);
+  border-color: var(--status-warn);
+  color: #ffffff;
+}
+
+.el-button--danger.is-plain {
+  background-color: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+  color: var(--status-danger);
+}
+
+.el-button--danger.is-plain:hover:not(:disabled),
+.el-button--danger.is-plain:focus-visible:not(:disabled) {
+  background-color: var(--status-danger);
+  border-color: var(--status-danger);
+  color: #ffffff;
+}
+
+/* Default / Outline buttons */
+.el-button--default:not(.is-link):not(.is-text) {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface);
+}
+
+.el-button--default:not(.is-link):not(.is-text):hover:not(:disabled),
+.el-button--default:not(.is-link):not(.is-text):focus-visible:not(:disabled) {
+  color: var(--primary);
+  border-color: var(--primary-border);
+  background-color: var(--primary-tint);
+}
+
+/* Link & Text buttons: strictly transparent at rest */
+.el-button.is-link,
+.el-button.is-text {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.el-button.is-link.el-button--primary,
+.el-button.is-text.el-button--primary {
+  color: var(--primary);
+}
+
+.el-button.is-text.el-button--primary:hover:not(:disabled) {
+  background-color: var(--primary-tint);
+  color: var(--primary-hover);
+}
+
+.el-button.is-link.el-button--danger,
+.el-button.is-text.el-button--danger {
+  color: var(--status-danger);
+}
+
+.el-button.is-text.el-button--danger:hover:not(:disabled) {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-hover);
+}
+
+/* Tags */
+.el-tag--primary {
+  --el-tag-bg-color: var(--primary-tint);
+  --el-tag-border-color: var(--primary-border);
+  --el-tag-text-color: var(--primary);
+}
+
+.el-tag--primary.el-tag--dark {
+  --el-tag-bg-color: var(--primary);
+  --el-tag-border-color: var(--primary);
+  --el-tag-text-color: #ffffff;
+}
+
+.el-tag--success {
+  --el-tag-bg-color: var(--status-ok-bg);
+  --el-tag-border-color: var(--status-ok-border);
+  --el-tag-text-color: var(--status-ok);
+}
+
+.el-tag--success.el-tag--dark {
+  --el-tag-bg-color: var(--primary);
+  --el-tag-border-color: var(--primary);
+  --el-tag-text-color: #ffffff;
+}
+
+.el-tag--warning {
+  --el-tag-bg-color: var(--status-warn-bg);
+  --el-tag-border-color: var(--status-warn-border);
+  --el-tag-text-color: var(--status-warn);
+}
+
+.el-tag--danger {
+  --el-tag-bg-color: var(--status-danger-bg);
+  --el-tag-border-color: var(--status-danger-border);
+  --el-tag-text-color: var(--status-danger);
+}
+
+.el-tag--info {
+  --el-tag-bg-color: var(--bg-subtle);
+  --el-tag-border-color: var(--border-hairline);
+  --el-tag-text-color: var(--ink-secondary);
+}
+
+/* Table, Tabs, Radio Buttons, Inputs */
+.el-table {
+  --el-table-header-bg-color: var(--bg-table-head);
+  --el-table-header-text-color: var(--ink-secondary);
+  --el-table-row-hover-bg-color: var(--bg-subtle);
+  --el-table-border-color: var(--border-hairline);
+  --el-table-text-color: var(--ink-primary);
+}
+
+.el-tabs__item {
+  color: var(--ink-secondary);
+  font-size: var(--fs-body);
+}
+
+.el-tabs__item.is-active,
+.el-tabs__item:hover {
+  color: var(--primary);
+}
+
+.el-tabs__active-bar {
+  background-color: var(--primary);
+}
+
+.el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: -1px 0 0 0 var(--primary);
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--primary) inset !important;
+}
+
+.el-dialog,
+.el-drawer {
+  --el-dialog-bg-color: var(--bg-surface);
+  --el-drawer-bg-color: var(--bg-surface);
+  --el-dialog-title-font-size: var(--fs-body);
+}

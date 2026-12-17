@@ -1053,6 +1053,7 @@ onMounted(() =>
                 row-class-name="plan-list-row"
                 @row-dblclick="openHistoryItem"
               >
+                <ElTableColumn type="index" :label="t('序号')" width="70" />
                 <ElTableColumn :label="t('方案名称')" min-width="220">
                   <template #default="{ row }">
                     <button type="button" class="plan-name-link" :disabled="busy" @click="openHistoryItem(row)">
@@ -1481,6 +1482,7 @@ onMounted(() =>
                     {{ t('与「') }}{{ comparison.name }}{{ t('」相比，共') }} <strong>{{ comparisonChanges.length }}</strong> {{ t('名学生座位变动（左侧已用蓝边标出）。') }}
                   </p>
                   <ElTable v-if="comparisonChanges.length" :data="comparisonChanges" size="small" max-height="420">
+                    <ElTableColumn type="index" :label="t('序号')" width="70" />
                     <ElTableColumn prop="name" :label="t('学生')" width="76" />
                     <ElTableColumn prop="before" :label="t('原座位')" />
                     <ElTableColumn prop="after" :label="t('当前座位')" />
@@ -1714,13 +1716,14 @@ onMounted(() =>
 .toolbar-divider {
   width: 1px;
   height: 18px;
-  background: #dce8e2;
+  background: var(--border-hairline);
   margin: 0 2px;
 }
 
 .plan-title {
-  font-size: 15px;
-  color: #1f3c35;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink-primary);
 }
 
 .plan-list-wrap {
@@ -1745,7 +1748,7 @@ onMounted(() =>
   padding: 0;
   border: 0;
   background: transparent;
-  color: #1f5c4a;
+  color: var(--primary);
   font: inherit;
   font-weight: 600;
   text-align: left;
@@ -1753,7 +1756,7 @@ onMounted(() =>
 }
 
 .plan-name-link:hover:not(:disabled) {
-  color: #2f7d66;
+  color: var(--primary-hover);
   text-decoration: underline;
 }
 
@@ -1768,8 +1771,8 @@ onMounted(() =>
 }
 
 .plan-meta {
-  font-size: 12px;
-  color: #6a8078;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .seating-workspace {
@@ -1829,11 +1832,11 @@ onMounted(() =>
   gap: 8px;
   padding: 8px 14px;
   margin-bottom: 10px;
-  background: #ebf6f0;
-  border: 1px solid #c5e2d5;
-  border-radius: 10px;
-  font-size: 13px;
-  color: #1e5444;
+  background: var(--primary-tint);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-meta);
+  color: var(--primary);
 }
 
 .canvas-board {
@@ -1850,23 +1853,23 @@ onMounted(() =>
   place-items: center;
   min-height: 34px;
   border-radius: 7px;
-  background: #f2f7f5;
-  border: 1px solid #dce8e2;
-  color: #48635a;
-  font-size: 12px;
-  font-weight: 700;
+  background: var(--bg-table-head);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  font-size: var(--fs-meta);
+  font-weight: 600;
   user-select: none;
 }
 
 .seat-axis-corner {
-  font-size: 11px;
-  font-weight: 600;
-  color: #6b8179;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--ink-muted);
 }
 
 .seat-axis-row {
   min-height: 78px;
-  font-size: 13px;
+  font-size: var(--fs-meta);
 }
 
 .seat-card {
@@ -1878,68 +1881,68 @@ onMounted(() =>
   gap: 4px;
   min-height: 78px;
   padding: 8px 10px;
-  border: 1px solid #cfe1d8;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #1f3933;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
   font: inherit;
   text-align: center;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  transition: transform 120ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
 }
 
 .seat-card.occupied {
-  background: #ffffff;
-  border-color: #c4ddd2;
-  border-left: 3px solid #398771;
+  background: var(--bg-surface);
+  border-color: var(--border-hairline);
+  border-left: 3px solid var(--primary);
 }
 
 .seat-card.occupied:hover:not(:disabled) {
-  border-color: #398771;
-  box-shadow: 0 4px 12px rgba(57, 135, 113, 0.14);
+  border-color: var(--primary);
+  background: var(--primary-tint);
+  box-shadow: var(--focus-ring);
 }
 
 .seat-card.vacant {
-  background: #f8fbfa;
-  border: 1px dashed #cfdcd6;
-  color: #8a9f97;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
+  color: var(--ink-muted);
 }
 
 .seat-card.vacant:hover:not(:disabled) {
-  border-color: #398771;
-  background: #eff8f4;
+  border-color: var(--primary);
+  background: var(--primary-tint);
 }
 
 .seat-card.locked {
-  background: #fffbeb;
-  border-color: #e8c775;
-  border-left: 3px solid #d9822b;
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
+  border-left: 3px solid var(--status-warn);
 }
 
 .seat-card.chosen {
-  outline: 2px solid #398771;
+  outline: 2px solid var(--primary);
   outline-offset: 1px;
-  box-shadow: 0 0 0 4px rgba(57, 135, 113, 0.16);
+  box-shadow: var(--focus-ring);
 }
 
 .seat-card.drag-over {
-  border: 2px dashed #398771 !important;
-  background: #e4f5ec !important;
-  transform: scale(1.03);
+  border: 2px dashed var(--primary) !important;
+  background: var(--primary-tint) !important;
 }
 
 .seat-card.highlighted {
-  box-shadow: 0 0 0 3px #e6a23c;
-  background: #fef8e8;
+  box-shadow: 0 0 0 3px var(--status-warn-border);
+  background: var(--status-warn-bg);
 }
 
 .seat-card.moved {
-  box-shadow: inset 0 0 0 1.5px #409eff;
+  box-shadow: inset 0 0 0 1.5px var(--primary);
 }
 
 .seat-card.rotation-highlighted {
-  border-color: #507cac;
-  background: #edf5ff;
+  border-color: var(--primary);
+  background: var(--primary-tint);
 }
 
 .seat-card:disabled {
@@ -1951,26 +1954,26 @@ onMounted(() =>
   position: absolute;
   top: 5px;
   right: 6px;
-  font-size: 11px;
+  font-size: var(--fs-meta);
   line-height: 1;
 }
 
 .seat-student-name {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--fs-body);
+  font-weight: 600;
   text-align: center;
   line-height: 1.25;
   word-break: break-all;
 }
 
 .seat-card.vacant .seat-student-name {
-  font-size: 12px;
+  font-size: var(--fs-meta);
   font-weight: 500;
 }
 
 .seat-student-no {
-  font-size: 10px;
-  color: #6b827a;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
   text-align: center;
 }
 
@@ -1985,54 +1988,54 @@ onMounted(() =>
   display: inline-block;
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.35;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  line-height: 1.3;
 }
 
 .badge-boy {
-  background: #e8f3ff;
-  color: #2c6db5;
+  background: var(--gender-boy-bg);
+  color: var(--gender-boy);
 }
 
 .badge-girl {
-  background: #fceef5;
-  color: #b84a7d;
+  background: var(--gender-girl-bg);
+  color: var(--gender-girl);
 }
 
 .badge-vision {
-  background: #fff3e0;
-  color: #b8670a;
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
 }
 
 .badge-score {
-  background: #e7f6ee;
-  color: #206b54;
+  background: var(--primary-tint);
+  color: var(--primary);
 }
 
 .badge-discipline {
-  background: #fdecec;
-  color: #c24141;
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
 }
 
 .seat-nonseat {
   display: grid;
   place-items: center;
   min-height: 78px;
-  border-radius: 9px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-meta);
 }
 
 .seat-nonseat.aisle {
-  background: #f1f4f6;
-  border: 1px dashed #d6dfe4;
-  color: #798c94;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
+  color: var(--ink-muted);
 }
 
 .seat-nonseat.unavailable {
-  background: #fdf2f2;
-  border: 1px solid #f0cccc;
-  color: #b85c5c;
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-border);
+  color: var(--status-danger);
 }
 
 .seat-nonseat.empty-slot {
@@ -2048,9 +2051,9 @@ onMounted(() =>
 .unseated-box {
   padding: 10px 12px;
   margin-bottom: 14px;
-  background: #fff9ef;
-  border: 1px solid #f2dfb8;
-  border-radius: 10px;
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  border-radius: var(--radius-sm);
 }
 
 .box-title {
@@ -2058,7 +2061,7 @@ onMounted(() =>
   justify-content: space-between;
   align-items: center;
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: var(--fs-meta);
 }
 
 .unseated-chips {
@@ -2070,26 +2073,26 @@ onMounted(() =>
 
 .student-chip {
   padding: 5px 10px;
-  border: 1px solid #d5e2dc;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: #ffffff;
-  color: #23433a;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-meta);
   cursor: grab;
 }
 
 .student-chip.active {
-  background: #398771;
-  border-color: #398771;
+  background: var(--primary);
+  border-color: var(--primary);
   color: #ffffff;
 }
 
 .score-summary {
   padding: 12px;
-  background: #f6faf8;
-  border: 1px solid #e4eeea;
-  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
   margin-bottom: 12px;
 }
 
@@ -2098,12 +2101,12 @@ onMounted(() =>
   justify-content: space-between;
   align-items: baseline;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--fs-meta);
 }
 
 .score-head strong {
-  font-size: 18px;
-  color: #1f5c4a;
+  font-size: var(--fs-display);
+  color: var(--primary);
 }
 
 .rating-list {
@@ -2119,8 +2122,8 @@ onMounted(() =>
 .rating-label {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
-  color: #465f57;
+  font-size: var(--fs-meta);
+  color: var(--ink-secondary);
 }
 
 .history-filters {
@@ -2139,23 +2142,23 @@ onMounted(() =>
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid #e4ece9;
-  border-radius: 9px;
-  background: #ffffff;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
 }
 
 .history-card:hover {
-  border-color: #a9d1c2;
-  background: #f8fcfa;
+  border-color: var(--primary-border);
+  background: var(--bg-subtle);
 }
 
 .history-card.current {
-  border-color: #398771;
-  background: #edf7f2;
+  border-color: var(--primary);
+  background: var(--primary-tint);
 }
 
 .history-card-top {
@@ -2166,8 +2169,8 @@ onMounted(() =>
 }
 
 .history-name {
-  font-size: 13px;
-  color: #1f3933;
+  font-size: var(--fs-body);
+  color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2177,8 +2180,8 @@ onMounted(() =>
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11px;
-  color: #778c85;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .badge-checks {
@@ -2194,7 +2197,7 @@ onMounted(() =>
 .warn-list {
   margin: 4px 0 0;
   padding-left: 18px;
-  font-size: 12px;
+  font-size: var(--fs-meta);
 }
 
 .generate-footer {
@@ -2206,12 +2209,12 @@ onMounted(() =>
 
 .ai-meta-box {
   padding: 10px 12px;
-  background: #f6faf8;
-  border: 1px solid #e3ece8;
-  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-meta);
   word-break: break-all;
 }
 
@@ -2220,9 +2223,9 @@ onMounted(() =>
   overflow: auto;
   padding: 10px;
   margin-top: 8px;
-  background: #f3f7f5;
-  border-radius: 8px;
-  font-size: 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-meta);
 }
 
 @media (max-width: 1060px) {

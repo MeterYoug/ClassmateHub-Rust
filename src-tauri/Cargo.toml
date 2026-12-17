@@ -1,6 +1,6 @@
 [package]
 name = "classmatehub"
-version = "0.1.12"
+version = "0.2.0"
 description = "ClassmateHub desktop application"
 edition = "2021"
 license = "MIT"

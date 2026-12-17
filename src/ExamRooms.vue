@@ -642,12 +642,14 @@ defineExpose({ isBusy: () => busy.value || preview.value, hasUnsavedChanges: () 
           <table class="exam-list">
             <thead>
               <tr>
+                <th>{{ t('序号') }}</th>
                 <th>{{ t('方案名称') }}</th><th>{{ t('状态') }}</th><th>{{ t('参考人数／容量') }}</th>
                 <th>{{ t('考场数') }}</th><th>{{ t('同班冲突') }}</th><th>{{ t('更新时间') }}</th><th>{{ t('操作') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="plan in list" :key="plan.id">
+              <tr v-for="(plan, index) in list" :key="plan.id">
+                <td>{{ index + 1 }}</td>
                 <td><strong>{{ plan.name }}</strong><small v-if="plan.note">{{ plan.note }}</small></td>
                 <td><ElTag :type="plan.confirmed ? 'success' : 'info'">{{ t(plan.confirmed ? '已确认' : '草稿') }}</ElTag></td>
                 <td>{{ plan.candidate_count }} / {{ plan.capacity }}</td>

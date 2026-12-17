@@ -1,0 +1,7 @@
+export { default as UiCard } from './UiCard.vue'
+export { default as UiPageTabs } from './UiPageTabs.vue'
+export { default as UiSectionHeader } from './UiSectionHeader.vue'
+export { default as UiSegmented } from './UiSegmented.vue'
+export { default as UiStatCard } from './UiStatCard.vue'
+export { default as UiTag } from './UiTag.vue'
+export { default as UiThemeSwitcher } from './UiThemeSwitcher.vue'

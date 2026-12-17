@@ -480,19 +480,19 @@ onBeforeUnmount(() => { requestSeq += 1 })
 
 <style scoped>
 .group-page { display: grid; gap: 14px; }
-.group-panel { min-width: 0; border: 1px solid #dce8e1; border-radius: 10px; padding: 14px; background: #fff; }
+.group-panel { min-width: 0; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); padding: 14px; background: var(--bg-surface); box-shadow: var(--card-shadow); }
 .group-config, .group-toolbar, .group-actions, .group-card-header { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .group-config { align-items: end; }
 .group-config > * { display: grid; gap: 5px; }
 .group-config :deep(.el-input) { width: min(100%, 190px); }
 .group-toolbar { justify-content: space-between; }
 .group-actions :deep(.el-button), .group-actions :deep(.el-checkbox) { margin: 0; }
-.group-hint, .group-stats { color: #526860; font-size: 13px; margin: 6px 0 10px; }
+.group-hint, .group-stats { color: var(--ink-secondary); font-size: var(--fs-meta); margin: 6px 0 10px; }
 .group-stats span { margin-inline-start: 8px; white-space: nowrap; }
 .group-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; align-items: start; }
 .group-card-header :deep(.el-input) { width: auto; flex: 1 1 100px; }
-.group-member { display: grid; gap: 5px; padding: 8px 0; border-top: 1px solid #e8efeb; }
-.group-member select { max-width: 100%; color: var(--el-text-color-regular); border: 1px solid var(--el-border-color); border-radius: 4px; padding: 3px 6px; background: white; }
-.group-pool { background: #fffaf2; }
-.group-pool h3 { margin: 0 0 10px; font-size: 16px; }
+.group-member { display: grid; gap: 5px; padding: 8px 0; border-top: 1px solid var(--border-hairline); }
+.group-member select { max-width: 100%; color: var(--el-text-color-regular); border: 1px solid var(--el-border-color); border-radius: 6px; padding: 3px 6px; background: var(--bg-surface); }
+.group-pool { background: var(--status-warn-bg); border-color: var(--status-warn-border); }
+.group-pool h3 { margin: 0 0 10px; font-size: var(--fs-body); font-weight: 600; }
 </style>

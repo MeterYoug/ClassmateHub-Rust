@@ -515,6 +515,7 @@ onMounted(() =>
           style="margin: 12px 0 14px"
         />
         <ElTable :data="summaryRows" border size="small">
+          <ElTableColumn type="index" :label="t('序号')" width="70" />
           <ElTableColumn :label="t('数据类型')" width="160">
             <template #default="{ row }">{{ t(row.label) }}</template>
           </ElTableColumn>
@@ -744,6 +745,7 @@ onMounted(() =>
 
       <div class="table-card">
         <ElTable :data="filteredProfiles" :empty-text="t('暂无模型配置，点击上方「新增模型配置」添加')">
+          <ElTableColumn type="index" :label="t('序号')" width="70" />
           <ElTableColumn :label="t('配置名称')" min-width="180">
             <template #default="{ row }">
               <div class="name-cell">
@@ -972,21 +974,21 @@ onMounted(() =>
 
 .stat-tile {
   padding: 14px 16px;
-  background: #f7faf9;
-  border: 1px solid #e6efeb;
-  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
   display: grid;
   gap: 6px;
 }
 
 .stat-tile span {
-  font-size: 12px;
-  color: #637971;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .stat-tile strong {
-  font-size: 24px;
-  color: #1f4c3f;
+  font-size: var(--fs-display);
+  color: var(--primary);
 }
 
 .backup-split {
@@ -999,12 +1001,13 @@ onMounted(() =>
 .safe-card h3,
 .danger-card h3 {
   margin: 0 0 6px;
-  font-size: 15px;
+  font-size: var(--fs-body);
+  font-weight: 600;
 }
 
 .danger-card {
-  border-color: #f3d4d4;
-  background: #fffcfc;
+  border-color: var(--status-danger-border);
+  background: var(--bg-surface);
 }
 
 .card-cta {
@@ -1013,7 +1016,7 @@ onMounted(() =>
 
 .preview-card {
   margin-top: 16px;
-  border-color: #f0d7b8;
+  border-color: var(--status-warn-border);
 }
 
 .name-cell {
@@ -1034,8 +1037,8 @@ onMounted(() =>
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  background: #f7faf9;
-  border-radius: 8px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .switch-item {
@@ -1058,7 +1061,7 @@ onMounted(() =>
   align-items: center;
   gap: 16px;
   padding-bottom: 18px;
-  border-bottom: 1px solid #ebf1ef;
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .about-brand-main {
@@ -1072,10 +1075,11 @@ onMounted(() =>
   place-items: center;
   width: 48px;
   height: 48px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #398771, #2c6d5a);
+  border-radius: var(--radius-md);
+  background: var(--primary-grad);
+  box-shadow: var(--primary-shadow);
   color: #ffffff;
-  font-size: 22px;
+  font-size: var(--fs-display);
   font-weight: 700;
   flex: none;
 }
@@ -1090,8 +1094,8 @@ onMounted(() =>
 
 .about-title-line h2 {
   margin: 0;
-  font-size: 18px;
-  color: #1f3d36;
+  font-size: var(--fs-display);
+  color: var(--ink-primary);
 }
 
 .about-meta-grid {
@@ -1103,9 +1107,9 @@ onMounted(() =>
 
 .meta-item {
   padding: 12px 14px;
-  background: #f8fbfa;
-  border: 1px solid #e7efec;
-  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -1116,8 +1120,8 @@ onMounted(() =>
 }
 
 .meta-label {
-  font-size: 12px;
-  color: #647b73;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .path-copy-row {
@@ -1129,24 +1133,24 @@ onMounted(() =>
 }
 
 .path-copy-row code {
-  font-size: 12px;
-  color: #24473e;
+  font-size: var(--fs-meta);
+  color: var(--ink-primary);
   word-break: break-all;
 }
 
 .update-result-card {
   margin-top: 14px;
   padding: 14px 16px;
-  border-radius: 10px;
-  background: #f7faf9;
-  border: 1px solid #dce8e3;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
   display: grid;
   gap: 10px;
 }
 
 .update-result-card.update_available {
-  background: #fffaf2;
-  border-color: #f0d7b0;
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
 }
 
 .update-head {
@@ -1159,17 +1163,17 @@ onMounted(() =>
 
 .update-message {
   margin: 0;
-  font-size: 13px;
-  color: #304a42;
+  font-size: var(--fs-body);
+  color: var(--ink-primary);
 }
 
 .release-notes-box {
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  background: #ffffff;
-  border: 1px solid #e5eeea;
-  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
 }
 
 .release-notes-box pre {
@@ -1177,9 +1181,9 @@ onMounted(() =>
   white-space: pre-wrap;
   word-break: break-word;
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body);
   line-height: 1.55;
-  color: #2c443d;
+  color: var(--ink-secondary);
 }
 
 @media (max-width: 900px) {

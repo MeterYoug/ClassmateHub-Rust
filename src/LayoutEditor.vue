@@ -374,7 +374,7 @@ async function save() {
 .layout-editor-panel.inline-mode {
   margin-top: 8px;
   padding-top: 16px;
-  border-top: 1px solid #e7efec;
+  border-top: 1px solid var(--border-hairline);
 }
 
 .layout-top {
@@ -387,8 +387,9 @@ async function save() {
 
 .layout-top h3 {
   margin: 0 0 4px;
-  font-size: 15px;
-  color: #1f3c35;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink-primary);
 }
 
 .layout-stats {
@@ -403,9 +404,9 @@ async function save() {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  background: #f7faf9;
-  border: 1px solid #e7efec;
-  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
 }
 
 .brush-actions {
@@ -425,28 +426,29 @@ async function save() {
 .grid-corner {
   display: grid;
   place-items: center;
-  font-size: 11px;
-  color: #7c9189;
-  background: #f5f8f7;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
   border-radius: 6px;
 }
 
 .axis-btn {
   padding: 6px 4px;
-  border: 1px dashed #c7dad2;
+  border: 1px dashed var(--border-strong);
   border-radius: 6px;
-  background: #f7fbf9;
-  color: #366456;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-meta);
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
 }
 
 .axis-btn:hover:not(:disabled) {
-  background: #e2f2ea;
-  border-color: #398771;
+  background: var(--primary-tint);
+  border-color: var(--primary);
+  color: var(--primary);
   border-style: solid;
 }
 
@@ -466,19 +468,19 @@ async function save() {
   gap: 3px;
   min-height: 54px;
   padding: 6px 4px;
-  border: 1px solid #cbe2d7;
-  border-radius: 8px;
-  background: #ecf7f1;
-  color: #245748;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-sm);
+  background: var(--primary-tint);
+  color: var(--primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-meta);
   cursor: pointer;
-  transition: transform 0.1s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 100ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
 }
 
 .layout-cell:hover:not(:disabled) {
-  border-color: #398771;
-  box-shadow: 0 2px 8px rgba(57, 135, 113, 0.14);
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
 }
 
 .layout-cell:disabled {
@@ -487,34 +489,34 @@ async function save() {
 }
 
 .layout-cell.aisle {
-  background: #f1f4f6;
-  border-color: #d7dfe4;
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
   border-style: dashed;
-  color: #6b7d85;
+  color: var(--ink-muted);
 }
 
 .layout-cell.unavailable {
-  background: #fdf2f2;
-  border-color: #f0cccc;
-  color: #b44c4c;
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+  color: var(--status-danger);
 }
 
 .layout-cell.disabled-cell {
-  background: #f6f6f7;
-  border-color: #dcdfe2;
-  color: #8c969b;
+  background: var(--bg-subtle);
+  border-color: var(--border-hairline);
+  color: var(--ink-muted);
   text-decoration: line-through;
 }
 
 .layout-cell.empty-cell {
-  background: #ffffff;
-  border-color: #d6e1dc;
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
   border-style: dashed;
-  color: #899d95;
+  color: var(--ink-muted);
 }
 
 .layout-cell.modified {
-  box-shadow: inset 0 0 0 1.5px #d9822b;
+  box-shadow: inset 0 0 0 1.5px var(--status-warn);
 }
 
 .cell-coord {

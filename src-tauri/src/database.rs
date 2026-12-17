@@ -558,7 +558,7 @@ mod tests {
         db.execute_batch("PRAGMA user_version=5;
             INSERT INTO seat_class(id,name,school_stage,grade,term) VALUES(1,'Legacy','','','');").unwrap();
         assert!(db.prepare("SELECT * FROM exam_arrangement").is_err());
-        initialize(&mut db).unwrap();
+        initialize_with_migrations(&mut db, &MIGRATIONS[..6]).unwrap();
         assert_eq!(db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 6);
         assert_eq!(db.query_row("SELECT name FROM seat_class", [], |r| r.get::<_, String>(0)).unwrap(), "Legacy");
         assert_eq!(db.query_row("SELECT count(*) FROM exam_arrangement", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
