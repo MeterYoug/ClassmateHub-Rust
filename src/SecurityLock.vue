@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ElButton, ElDialog, ElTag } from 'element-plus'
+import { UiSelect } from './components/ui/index.js'
 import { localizeMessage, t } from './i18n.js'
 
 const props = defineProps({
@@ -11,6 +12,12 @@ const props = defineProps({
 })
 const emit = defineEmits(['status-change', 'lock'])
 const timeoutOptions = [0, 5, 10, 15, 30]
+const timeoutSelectOptions = computed(() =>
+  timeoutOptions.map(minutes => ({
+    value: minutes,
+    label: minutes ? t('{0} 分钟', minutes) : t('关闭'),
+  })),
+)
 const setupTimeout = ref(0)
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -98,10 +105,11 @@ async function setup() {
   }
 }
 
-async function updateTimeout(event) {
-  const select = event.target
-  const completed = await perform('update_app_lock_settings', { idleTimeoutMinutes: Number(select.value) })
-  if (!completed) select.value = String(props.status.idle_timeout_minutes)
+async function updateTimeout(eventOrValue) {
+  const isEvent = eventOrValue && typeof eventOrValue === 'object' && 'target' in eventOrValue
+  const raw = isEvent ? eventOrValue.target.value : eventOrValue
+  const completed = await perform('update_app_lock_settings', { idleTimeoutMinutes: Number(raw) })
+  if (!completed && isEvent) eventOrValue.target.value = String(props.status.idle_timeout_minutes)
 }
 
 async function submitAction() {
@@ -155,11 +163,7 @@ function confirmSaved() {
         </label>
         <label>
           {{ t('空闲自动锁定') }}
-          <select v-model.number="setupTimeout">
-            <option v-for="minutes in timeoutOptions" :key="minutes" :value="minutes">
-              {{ minutes ? t('{0} 分钟', minutes) : t('关闭') }}
-            </option>
-          </select>
+          <UiSelect v-model="setupTimeout" :options="timeoutSelectOptions" :aria-label="t('空闲自动锁定')" />
         </label>
         <div>
           <ElButton type="primary" native-type="submit" :loading="busy">{{ t('开启应用锁') }}</ElButton>
@@ -169,11 +173,13 @@ function confirmSaved() {
       <div v-else class="lock-form">
         <label>
           {{ t('空闲自动锁定') }}
-          <select :value="status.idle_timeout_minutes" :disabled="busy || locking" @change="updateTimeout">
-            <option v-for="minutes in timeoutOptions" :key="minutes" :value="minutes">
-              {{ minutes ? t('{0} 分钟', minutes) : t('关闭') }}
-            </option>
-          </select>
+          <UiSelect
+            :model-value="status.idle_timeout_minutes"
+            :options="timeoutSelectOptions"
+            :disabled="busy || locking"
+            :aria-label="t('空闲自动锁定')"
+            @change="updateTimeout"
+          />
         </label>
         <div class="lock-actions">
           <ElButton type="primary" :loading="locking" :disabled="busy" @click="emit('lock')">{{ t('立即锁定') }}</ElButton>

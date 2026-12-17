@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { subjectLabel } from './classOptions.js'
 import { t } from './i18n.js'
 import { formatError } from './ui.js'
+import { UiSelect } from './components/ui/index.js'
 
 const props = defineProps({
   classId: Number,
@@ -188,6 +189,51 @@ function trendPath(field) {
 }
 const studentPath = computed(() => trendPath('score_rate_bp'))
 const averagePath = computed(() => trendPath('class_average_rate_bp'))
+
+const examSelectOptions = computed(() =>
+  orderedExams.value.map(exam => ({ value: exam.id, label: exam.name })),
+)
+const distributionSubjectOptions = computed(() => [
+  { value: '', label: t('总分') },
+  ...(distributionExam.value?.subjects ?? []).map(subject => ({
+    value: subject.id,
+    label: subjectLabel(subject.name),
+  })),
+])
+const baseExamOptions = computed(() =>
+  orderedExams.value.map(exam => ({
+    value: exam.id,
+    label: exam.name,
+    disabled: exam.id === targetExam.value?.id,
+  })),
+)
+const targetExamOptions = computed(() =>
+  orderedExams.value.map(exam => ({
+    value: exam.id,
+    label: exam.name,
+    disabled: exam.id === baseExam.value?.id,
+  })),
+)
+const comparisonSubjectOptions = computed(() => [
+  { value: '', label: t('总分') },
+  ...commonSubjects.value.map(name => ({ value: name, label: subjectLabel(name) })),
+])
+const sortOptions = computed(() => [
+  { value: 'student_no', label: t('学号') },
+  { value: 'score_delta', label: t('分差') },
+  { value: 'rank_delta', label: t('名次变化') },
+  { value: 'target_rank', label: t('对比考试名次') },
+])
+const trendStudentOptions = computed(() =>
+  (roster.value ?? []).map(student => ({
+    value: student.student_id,
+    label: `${student.student_no} · ${student.name}${student.active ? '' : t('（停用）')}`,
+  })),
+)
+const trendSubjectOptions = computed(() => [
+  { value: '', label: t('总分') },
+  ...trendSubjects.value.map(name => ({ value: name, label: subjectLabel(name) })),
+])
 </script>
 
 <template>
@@ -200,16 +246,23 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
 
     <template v-if="view === 'distribution'">
       <div v-if="distributionExam" class="review-controls">
-        <label>{{ t('考试') }}
-          <select :value="distributionExam.id" @change="distributionId = Number($event.target.value); distributionSubjectId = null">
-            <option v-for="exam in orderedExams" :key="exam.id" :value="exam.id">{{ exam.name }}</option>
-          </select>
+        <label class="review-field">
+          <span>{{ t('考试') }}</span>
+          <UiSelect
+            :model-value="distributionExam.id"
+            :options="examSelectOptions"
+            :aria-label="t('考试')"
+            @change="val => { distributionId = Number(val); distributionSubjectId = null }"
+          />
         </label>
-        <label>{{ t('科目') }}
-          <select :value="distributionSubject?.id ?? ''" @change="distributionSubjectId = Number($event.target.value) || null">
-            <option value="">{{ t('总分') }}</option>
-            <option v-for="subject in distributionExam.subjects" :key="subject.id" :value="subject.id">{{ subjectLabel(subject.name) }}</option>
-          </select>
+        <label class="review-field">
+          <span>{{ t('科目') }}</span>
+          <UiSelect
+            :model-value="distributionSubject?.id ?? ''"
+            :options="distributionSubjectOptions"
+            :aria-label="t('科目')"
+            @change="val => { distributionSubjectId = Number(val) || null }"
+          />
         </label>
       </div>
       <p v-if="distributionLoading" role="status">{{ t('正在读取成绩复盘…') }}</p>
@@ -260,21 +313,32 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
       <p v-if="orderedExams.length < 2" class="review-empty">{{ t('请先为本班录入至少两场考试，再查看对比。') }}</p>
       <template v-else>
         <div class="review-controls">
-          <label>{{ t('基准考试') }}
-            <select :value="baseExam.id" @change="baseId = Number($event.target.value)">
-              <option v-for="exam in orderedExams" :key="exam.id" :value="exam.id" :disabled="exam.id === targetExam.id">{{ exam.name }}</option>
-            </select>
+          <label class="review-field">
+            <span>{{ t('基准考试') }}</span>
+            <UiSelect
+              :model-value="baseExam.id"
+              :options="baseExamOptions"
+              :aria-label="t('基准考试')"
+              @change="val => { baseId = Number(val) }"
+            />
           </label>
-          <label>{{ t('对比考试') }}
-            <select :value="targetExam.id" @change="targetId = Number($event.target.value)">
-              <option v-for="exam in orderedExams" :key="exam.id" :value="exam.id" :disabled="exam.id === baseExam.id">{{ exam.name }}</option>
-            </select>
+          <label class="review-field">
+            <span>{{ t('对比考试') }}</span>
+            <UiSelect
+              :model-value="targetExam.id"
+              :options="targetExamOptions"
+              :aria-label="t('对比考试')"
+              @change="val => { targetId = Number(val) }"
+            />
           </label>
-          <label>{{ t('科目') }}
-            <select :value="comparisonSubject" @change="comparisonSubjectName = $event.target.value">
-              <option value="">{{ t('总分') }}</option>
-              <option v-for="name in commonSubjects" :key="name" :value="name">{{ subjectLabel(name) }}</option>
-            </select>
+          <label class="review-field">
+            <span>{{ t('科目') }}</span>
+            <UiSelect
+              :model-value="comparisonSubject"
+              :options="comparisonSubjectOptions"
+              :aria-label="t('科目')"
+              @change="val => { comparisonSubjectName = String(val) }"
+            />
           </label>
         </div>
         <p v-if="comparisonLoading" role="status">{{ t('正在读取成绩复盘…') }}</p>
@@ -299,14 +363,17 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
             </div>
           </div>
           <div class="review-controls">
-            <label>{{ t('搜索学号或姓名') }} <input v-model="search" type="search" /></label>
-            <label>{{ t('排序') }}
-              <select v-model="sort">
-                <option value="student_no">{{ t('学号') }}</option>
-                <option value="score_delta">{{ t('分差') }}</option>
-                <option value="rank_delta">{{ t('名次变化') }}</option>
-                <option value="target_rank">{{ t('对比考试名次') }}</option>
-              </select>
+            <label class="review-field">
+              <span>{{ t('搜索学号或姓名') }}</span>
+              <input v-model="search" type="search" />
+            </label>
+            <label class="review-field">
+              <span>{{ t('排序') }}</span>
+              <UiSelect
+                v-model="sort"
+                :options="sortOptions"
+                :aria-label="t('排序')"
+              />
             </label>
           </div>
           <div class="review-scroll">
@@ -346,18 +413,24 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
 
     <template v-else>
       <div class="review-controls">
-        <label>{{ t('学生') }}
-          <select :value="trendStudent?.student_id ?? ''" :disabled="!roster?.length" @change="studentId = Number($event.target.value)">
-            <option v-for="student in roster" :key="student.student_id" :value="student.student_id">
-              {{ student.student_no }} · {{ student.name }}{{ student.active ? '' : t('（停用）') }}
-            </option>
-          </select>
+        <label class="review-field">
+          <span>{{ t('学生') }}</span>
+          <UiSelect
+            :model-value="trendStudent?.student_id ?? ''"
+            :options="trendStudentOptions"
+            :disabled="!roster?.length"
+            :aria-label="t('学生')"
+            @change="val => { studentId = Number(val) }"
+          />
         </label>
-        <label>{{ t('科目') }}
-          <select :value="trendSubject" @change="trendSubjectName = $event.target.value">
-            <option value="">{{ t('总分') }}</option>
-            <option v-for="name in trendSubjects" :key="name" :value="name">{{ subjectLabel(name) }}</option>
-          </select>
+        <label class="review-field">
+          <span>{{ t('科目') }}</span>
+          <UiSelect
+            :model-value="trendSubject"
+            :options="trendSubjectOptions"
+            :aria-label="t('科目')"
+            @change="val => { trendSubjectName = String(val) }"
+          />
         </label>
       </div>
       <p v-if="rosterLoading || trendLoading" role="status">{{ t('正在读取成绩复盘…') }}</p>
@@ -416,18 +489,24 @@ const averagePath = computed(() => trendPath('class_average_rate_bp'))
 <style scoped>
 .score-review { display: grid; gap: 16px; }
 .review-views, .review-controls, .review-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.review-views button, .review-controls select, .review-controls input {
-  padding: 7px 10px;
+.review-views button, .review-controls input {
+  height: 34px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font: inherit;
 }
+.review-controls input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
 .review-views button { cursor: pointer; }
 .review-views button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 600; }
-.review-controls label { display: flex; align-items: center; gap: 8px; }
-.review-controls select { max-width: 270px; }
+.review-controls label,
+.review-field { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--ink-secondary); }
+.review-field :deep(.ui-select) { min-width: 140px; max-width: 260px; }
 .review-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
 .review-metrics > div { display: grid; gap: 5px; align-content: start; padding: 12px; background: var(--bg-subtle); border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); }
 .review-metrics strong { font-size: var(--fs-display); color: var(--primary); }

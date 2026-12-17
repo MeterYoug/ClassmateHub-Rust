@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ElAlert, ElButton, ElCheckbox, ElEmpty, ElInput, ElInputNumber, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus'
 import { Download, FullScreen, Plus, Refresh } from '@element-plus/icons-vue'
 import GroupProjection from './GroupProjection.vue'
+import { UiSelect } from './components/ui/index.js'
 import { locale, localizeMessage, t } from './i18n.js'
 import { confirmAction, notifySuccess } from './ui.js'
 
@@ -366,6 +367,14 @@ watch(concealed, hidden => {
   }
 }, { flush: 'sync' })
 onBeforeUnmount(() => { requestSeq += 1 })
+const moveTargetOptions = computed(() => [
+  ...groups.value.map(target => ({ value: target.id, label: groupName(target) })),
+  { value: 0, label: t('未分组学生') },
+])
+const unassignedTargetOptions = computed(() => [
+  { value: 0, label: t('未分组学生') },
+  ...groups.value.map(target => ({ value: target.id, label: groupName(target) })),
+])
 </script>
 
 <template>
@@ -450,10 +459,14 @@ onBeforeUnmount(() => { requestSeq += 1 })
                 <div class="group-actions">
                   <ElButton link type="primary" :disabled="busy" @click="toggleLeader(group.id, id)">{{ t(group.leader_id === id ? '取消组长' : '设为组长') }}</ElButton>
                   <ElButton link :type="swapSelection === id ? 'primary' : 'info'" :aria-pressed="swapSelection === id" :disabled="busy" @click="selectSwap(id)">{{ t('交换') }}</ElButton>
-                  <select :aria-label="t('移动学生')" :value="group.id" :disabled="busy" @change="event => { moveStudent(id, Number(event.target.value)); event.target.value = group.id }">
-                    <option v-for="target in groups" :key="target.id" :value="target.id">{{ groupName(target) }}</option>
-                    <option value="0">{{ t('未分组学生') }}</option>
-                  </select>
+                  <UiSelect
+                    size="small"
+                    :aria-label="t('移动学生')"
+                    :model-value="group.id"
+                    :options="moveTargetOptions"
+                    :disabled="busy"
+                    @change="val => moveStudent(id, Number(val))"
+                  />
                 </div>
               </div>
             </article>
@@ -463,10 +476,14 @@ onBeforeUnmount(() => { requestSeq += 1 })
                 <ElInput :model-value="displayName(id)" :aria-label="t('展示称呼')" maxlength="80" :disabled="busy" @change="name => renameStudent(id, name)" />
                 <div class="group-actions">
                   <ElButton link :type="swapSelection === id ? 'primary' : 'info'" :aria-pressed="swapSelection === id" :disabled="busy" @click="selectSwap(id)">{{ t('交换') }}</ElButton>
-                  <select :aria-label="t('移动学生')" value="0" :disabled="busy" @change="event => { moveStudent(id, Number(event.target.value)); event.target.value = '0' }">
-                    <option value="0">{{ t('未分组学生') }}</option>
-                    <option v-for="target in groups" :key="target.id" :value="target.id">{{ groupName(target) }}</option>
-                  </select>
+                  <UiSelect
+                    size="small"
+                    :aria-label="t('移动学生')"
+                    :model-value="0"
+                    :options="unassignedTargetOptions"
+                    :disabled="busy"
+                    @change="val => moveStudent(id, Number(val))"
+                  />
                 </div>
               </div>
             </article>
@@ -492,7 +509,6 @@ onBeforeUnmount(() => { requestSeq += 1 })
 .group-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; align-items: start; }
 .group-card-header :deep(.el-input) { width: auto; flex: 1 1 100px; }
 .group-member { display: grid; gap: 5px; padding: 8px 0; border-top: 1px solid var(--border-hairline); }
-.group-member select { max-width: 100%; color: var(--el-text-color-regular); border: 1px solid var(--el-border-color); border-radius: 6px; padding: 3px 6px; background: var(--bg-surface); }
 .group-pool { background: var(--status-warn-bg); border-color: var(--status-warn-border); }
 .group-pool h3 { margin: 0 0 10px; font-size: var(--fs-body); font-weight: 600; }
 </style>

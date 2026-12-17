@@ -511,6 +511,33 @@
   box-shadow: 0 0 0 1px var(--primary) inset !important;
 }
 
+.el-popper.el-select__popper {
+  border: 1px solid var(--border-hairline) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1) !important;
+}
+
+.el-select-dropdown__list {
+  padding: 5px !important;
+}
+
+.el-select-dropdown__item {
+  border-radius: 6px;
+  color: var(--ink-primary);
+  font-size: var(--fs-body);
+}
+
+.el-select-dropdown__item.is-hovering {
+  background-color: var(--primary-tint);
+  color: var(--primary);
+}
+
+.el-select-dropdown__item.is-selected {
+  background-color: var(--primary-tint);
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .el-dialog,
 .el-drawer {
   --el-dialog-bg-color: var(--bg-surface);

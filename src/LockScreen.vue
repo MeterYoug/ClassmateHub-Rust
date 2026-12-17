@@ -2,7 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ElButton } from 'element-plus'
+import { UiSelect } from './components/ui/index.js'
 import { languages, locale, localizeMessage, setLocale, t } from './i18n.js'
+
+const languageOptions = languages.map(item => ({ value: item.id, label: item.name }))
 
 const props = defineProps({
   status: { type: Object, default: null },
@@ -184,14 +187,14 @@ async function confirmSaved() {
 
 <template>
   <dialog ref="dialog" class="app-lock-screen" aria-labelledby="lock-screen-title" @cancel.prevent @keydown.esc.stop>
-    <select
+    <UiSelect
       class="lock-language"
-      :value="locale"
+      size="small"
+      :model-value="locale"
+      :options="languageOptions"
       :aria-label="t('界面语言')"
-      @change="setLocale($event.target.value)"
-    >
-      <option v-for="language in languages" :key="language.id" :value="language.id">{{ language.name }}</option>
-    </select>
+      @change="setLocale"
+    />
     <div class="lock-panel">
       <div class="brand">
         <span class="brand-icon">班</span>
