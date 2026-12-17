@@ -154,12 +154,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.group-projection { position: fixed; inset: 0; z-index: 1100; overflow: auto; background: #f0f6f3; color: #193a30; padding: clamp(16px, 3vw, 44px); }
+.group-projection { position: fixed; inset: 0; z-index: 1100; overflow: auto; background: var(--bg-canvas); color: var(--ink-primary); padding: clamp(16px, 3vw, 44px); }
 .group-projection header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
-.group-projection h2 { font-size: clamp(26px, 4vw, 52px); margin: 0; }
+.group-projection h2 { font-size: clamp(26px, 4vw, 52px); margin: 0; color: var(--ink-primary); }
 .projection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr)); gap: 16px; }
-.projection-grid article { min-width: 0; padding: 18px 22px; background: white; border-radius: 12px; border: 1px solid #cddfd6; }
-.projection-grid h3 { margin: 0; padding-bottom: 10px; border-bottom: 1px solid #dce9e2; font-size: clamp(20px, 2.8vw, 32px); overflow-wrap: anywhere; }
+.projection-grid article { min-width: 0; padding: 18px 22px; background: var(--bg-surface); border-radius: var(--radius-md); border: 1px solid var(--border-hairline); box-shadow: var(--shadow-xs); }
+.projection-grid h3 { margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--border-hairline); font-size: clamp(20px, 2.8vw, 32px); color: var(--ink-primary); overflow-wrap: anywhere; }
 .projection-grid ul { list-style: none; padding: 0; margin: 12px 0 0; }
 .projection-grid li { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: clamp(18px, 2.3vw, 28px); overflow-wrap: anywhere; }
 </style>

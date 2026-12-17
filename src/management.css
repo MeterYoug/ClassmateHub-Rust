@@ -158,6 +158,18 @@
   overflow: hidden;
 }
 
+.table-row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.table-row-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
 /* Classroom & Seating shared grid primitives */
 .layout-scroll {
   overflow: auto;
@@ -239,6 +251,7 @@
   gap: 10px;
 }
 
+.memo-panel-head h2,
 .memo-panel-head h4 {
   margin: 0;
   font-size: var(--fs-body);

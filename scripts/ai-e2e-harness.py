@@ -620,17 +620,19 @@ MOCK_TAURI_BRIDGE_JS = r"""
         return null;
       case 'about_info':
         return {
-          version: '0.1.12',
-          platform: 'windows-x86_64',
+          version: '0.2.0',
+          os: 'Windows',
+          arch: 'x86_64',
           sqlite_version: '3.49.1',
           schema_version: 7,
           engine_version: 1,
-          data_dir: '%APPDATA%\\com.classmatehub.desktop',
+          data_directory: '%APPDATA%\\com.classmatehub.desktop',
+          repository_url: 'https://github.com/MeterYoug/ClassmateHub-Releases',
         };
       case 'recovery_status':
         return { blocked: false, db_size: 81920, classes: 2, students: 9, exams: 2, plans: 1, exam_arrangements: 1 };
       case 'list_ai_profiles':
-        return [];
+        return { profiles: [], default_id: null };
       default:
         return null;
     }

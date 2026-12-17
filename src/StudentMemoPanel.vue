@@ -161,7 +161,7 @@ defineExpose({
   <section class="memo-panel">
     <div class="memo-panel-head">
       <div>
-        <h4>{{ t('跟进备忘') }}</h4>
+        <h2>{{ t('跟进备忘') }}</h2>
         <p class="memo-panel-hint">{{ t('仅保存在本机，不随新学期复制，不进入投屏与 AI 分析。') }}</p>
       </div>
       <ElTag size="small" type="info" effect="plain">{{ t('{0} 条记录', memos.length) }}</ElTag>
@@ -201,6 +201,7 @@ defineExpose({
         maxlength="500"
         show-word-limit
         :disabled="disabled || submitting"
+        :aria-label="t('跟进备忘内容')"
         :placeholder="t('记录换座原因、谈心沟通或辅导观察（限 500 字）…')"
       />
     </div>

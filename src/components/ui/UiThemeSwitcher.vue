@@ -65,10 +65,8 @@ function choose(id) {
 
 <style scoped>
 .ui-theme-dock {
-  padding: 10px 11px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
+  padding: 6px 4px 2px;
+  background: transparent;
 }
 
 .ui-theme-dock-head {
@@ -78,40 +76,42 @@ function choose(id) {
   gap: 8px;
   font-size: var(--fs-meta);
   margin-bottom: 8px;
+  padding: 0 2px;
 }
 
 .ui-theme-dock-label {
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
 }
 
 .ui-theme-dock-current {
-  color: var(--primary);
-  font-weight: 600;
+  color: var(--ink-primary);
+  font-weight: 500;
 }
 
 .ui-theme-swatches {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .ui-swatch-btn {
-  height: 26px;
+  height: 28px;
   border-radius: 7px;
-  border: 2px solid transparent;
+  border: 1px solid var(--border-hairline);
   display: grid;
   place-items: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 150ms var(--ease), border-color 150ms var(--ease);
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 
 .ui-swatch-btn:hover:not(:disabled) {
-  border-color: var(--primary-border);
+  border-color: var(--border-strong);
 }
 
 .ui-swatch-btn.active {
   border-color: var(--ink-primary);
+  box-shadow: 0 0 0 1px var(--ink-primary) inset;
 }
 
 .ui-swatch-btn:disabled {
@@ -120,8 +120,8 @@ function choose(id) {
 }
 
 .ui-swatch-dot {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   display: block;
   flex: none;

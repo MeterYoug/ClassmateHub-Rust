@@ -926,70 +926,76 @@ onMounted(() =>
       <div class="seating-toolbar">
         <div class="toolbar-left">
           <template v-if="plan">
-            <ElButton :icon="ArrowLeft" :disabled="busy" @click="backToList">{{ t('返回') }}</ElButton>
+            <ElButton size="small" text :icon="ArrowLeft" :disabled="busy" @click="backToList">{{ t('返回') }}</ElButton>
             <span class="toolbar-divider" aria-hidden="true"></span>
             <div v-if="editable" class="plan-name-wrap">
               <span class="form-label is-required">{{ t('方案名称') }}</span>
               <ElInput
                 :model-value="plan.name"
+                size="small"
                 maxlength="100"
                 :disabled="busy"
+                :aria-label="t('方案名称')"
                 :placeholder="t('请输入方案名称（必填）')"
                 :class="{ 'is-field-error': !!planNameError }"
-                style="width: 220px"
+                style="width: 200px"
                 @update:model-value="plan.name = $event; dirty = true; if ($event.trim()) planNameError = ''"
               />
             </div>
             <strong v-else class="plan-title">{{ plan.name }}</strong>
-            <ElTag :type="planStatusTagType(plan)" effect="dark" size="small">{{ t(planStatus(plan)) }}</ElTag>
-            <ElTag :type="plan.source === 'ai' ? 'primary' : 'info'" effect="plain" size="small">
-              {{ plan.source === 'ai' ? t('AI 排座') : t('智能排座') }}
-            </ElTag>
-            <ElTag v-if="dirty" type="warning" effect="light" size="small">{{ t('未保存') }}</ElTag>
-            <span class="plan-meta">{{ plan.snapshot.classroom_name }}</span>
+            <span class="plan-status-inline" :class="`is-${planStatusTagType(plan)}`">
+              <i aria-hidden="true"></i>{{ t(planStatus(plan)) }}
+            </span>
+            <span v-if="dirty" class="plan-status-inline is-warning">
+              <i aria-hidden="true"></i>{{ t('未保存') }}
+            </span>
+            <span class="plan-meta">
+              {{ plan.source === 'ai' ? t('AI 排座') : t('智能排座') }} · {{ plan.snapshot.classroom_name }}
+            </span>
           </template>
           <template v-else>
             <strong class="plan-title">{{ t('排座方案列表') }}</strong>
-            <ElTag type="info" effect="plain" size="small">{{ t('共') }} {{ history.length }} {{ t('份方案') }}</ElTag>
+            <span class="plan-meta">{{ t('共') }} {{ history.length }} {{ t('份方案') }}</span>
           </template>
         </div>
 
         <div class="toolbar-right">
-          <ElButton :icon="QuestionFilled" aria-haspopup="dialog" @click="helpOpen = true">{{ t('帮助') }}</ElButton>
+          <ElButton size="small" text :icon="QuestionFilled" aria-haspopup="dialog" @click="helpOpen = true">{{ t('帮助') }}</ElButton>
           <template v-if="plan">
-            <ElButton :disabled="busy || !classroomProjection?.seatedStudents.length" @click="openClassroom">
+            <ElButton size="small" :disabled="busy || !classroomProjection?.seatedStudents.length" @click="openClassroom">
               {{ t('课堂模式') }}
             </ElButton>
-            <ElButton :icon="Plus" :disabled="busy || !rooms.length" @click="generateDialog = true">{{ t('新建方案') }}</ElButton>
+            <ElButton size="small" :icon="Plus" :disabled="busy || !rooms.length" @click="generateDialog = true">{{ t('新建方案') }}</ElButton>
+            <span class="toolbar-divider" aria-hidden="true"></span>
             <template v-if="editable && !editingActive">
               <ElTooltip :content="t('随机更换排座种子重新生成，保持已锁定的座位不动')" placement="bottom">
-                <ElButton :icon="Refresh" :loading="busy" @click="shuffleBatch">{{ t('换一批') }}</ElButton>
+                <ElButton size="small" :icon="Refresh" :loading="busy" @click="shuffleBatch">{{ t('换一批') }}</ElButton>
               </ElTooltip>
-              <ElButton :icon="MagicStick" :disabled="busy" @click="prepareAi(true)">{{ t('AI 重排') }}</ElButton>
-              <ElButton :loading="busy" @click="save(false)">{{ t('保存草稿') }}</ElButton>
-              <ElButton type="primary" :loading="busy" :disabled="!plan.assignments.length || (!!rotationContext && !rotationReport)" @click="save(true)">
+              <ElButton size="small" :icon="MagicStick" :disabled="busy" @click="prepareAi(true)">{{ t('AI 重排') }}</ElButton>
+              <ElButton size="small" :loading="busy" @click="save(false)">{{ t('保存草稿') }}</ElButton>
+              <ElButton size="small" type="primary" :loading="busy" :disabled="!plan.assignments.length || (!!rotationContext && !rotationReport)" @click="save(true)">
                 {{ t('确认启用') }}
               </ElButton>
             </template>
             <template v-else-if="editingActive">
-              <ElButton :disabled="busy" @click="cancelActiveEdit">{{ t('取消编辑') }}</ElButton>
-              <ElButton type="primary" :loading="busy" :disabled="!dirty || !plan.assignments.length" @click="saveActive">
+              <ElButton size="small" :disabled="busy" @click="cancelActiveEdit">{{ t('取消编辑') }}</ElButton>
+              <ElButton size="small" type="primary" :loading="busy" :disabled="!dirty || !plan.assignments.length" @click="saveActive">
                 {{ t('保存调整') }}
               </ElButton>
             </template>
             <template v-else>
-              <ElButton v-if="canGenerateRotation(plan)" :icon="Refresh" :disabled="busy" @click="openRotation(plan)">
+              <ElButton v-if="canGenerateRotation(plan)" size="small" :icon="Refresh" :disabled="busy" @click="openRotation(plan)">
                 {{ t('生成轮换草稿') }}
               </ElButton>
-              <ElButton v-if="plan.confirmed && !plan.archived" type="primary" :disabled="busy" @click="editingActive = true">
+              <ElButton v-if="plan.id" size="small" :icon="CopyDocument" :disabled="busy || dirty" @click="copy()">{{ t('复制为草稿') }}</ElButton>
+              <ElButton v-if="plan.confirmed && !plan.archived" size="small" type="primary" :disabled="busy" @click="editingActive = true">
                 {{ t('编辑已启用方案') }}
               </ElButton>
-              <ElButton v-if="plan.archived" type="primary" :loading="busy" @click="activate()">{{ t('重新启用') }}</ElButton>
-              <ElButton v-if="plan.id" :icon="CopyDocument" :disabled="busy || dirty" @click="copy()">{{ t('复制为草稿') }}</ElButton>
+              <ElButton v-if="plan.archived" size="small" type="primary" :loading="busy" @click="activate()">{{ t('重新启用') }}</ElButton>
             </template>
 
             <ElDropdown trigger="click" :disabled="busy || dirty || !plan.id" @command="exportFile">
-              <ElButton :icon="Download" :disabled="busy || dirty || !plan.id">
+              <ElButton size="small" :icon="Download" :disabled="busy || dirty || !plan.id">
                 {{ t('导出') }}<ElIcon class="el-icon--right"><ArrowDown /></ElIcon>
               </ElButton>
               <template #dropdown>
@@ -1000,13 +1006,13 @@ onMounted(() =>
                 </ElDropdownMenu>
               </template>
             </ElDropdown>
-            <ElButton text @click="inspectorOpen = !inspectorOpen">
+            <ElButton size="small" text @click="inspectorOpen = !inspectorOpen">
               {{ inspectorOpen ? t('收起侧栏') : t('展开侧栏') }}
             </ElButton>
           </template>
           <template v-else>
-            <ElButton v-if="rooms.length && history.length" :loading="busy" @click="generate(false)">{{ t('一键智能排座') }}</ElButton>
-            <ElButton type="primary" :icon="Plus" :disabled="busy || !rooms.length" @click="generateDialog = true">{{ t('新建方案') }}</ElButton>
+            <ElButton v-if="rooms.length && history.length" size="small" :loading="busy" @click="generate(false)">{{ t('一键智能排座') }}</ElButton>
+            <ElButton size="small" type="primary" :icon="Plus" :disabled="busy || !rooms.length" @click="generateDialog = true">{{ t('新建方案') }}</ElButton>
           </template>
         </div>
       </div>
@@ -1032,6 +1038,7 @@ onMounted(() =>
                 <ElInput
                   v-model="historySearch"
                   clearable
+                  :aria-label="t('搜索方案名称')"
                   :placeholder="t('搜索方案名称')"
                   :prefix-icon="Search"
                   style="width: 240px"
@@ -1149,6 +1156,7 @@ onMounted(() =>
                   v-model="findQuery"
                   size="small"
                   clearable
+                  :aria-label="t('快速找人（姓名／学号）')"
                   :placeholder="t('快速找人（姓名／学号）')"
                   :prefix-icon="Search"
                   style="width: 185px"
@@ -1221,7 +1229,7 @@ onMounted(() =>
               </template>
             </ElAlert>
 
-            <div class="canvas-board page-card">
+            <div class="canvas-board studio-stage">
               <div v-if="podium === 'front'" class="podium">{{ t('讲台') }}</div>
               <div class="layout-scroll seating-scroll" :aria-label="t('排座网格')">
                 <div class="layout-body">
@@ -1306,7 +1314,7 @@ onMounted(() =>
           </template>
         </div>
 
-        <aside v-if="plan && inspectorOpen" class="inspector-pane page-card">
+        <aside v-if="plan && inspectorOpen" class="inspector-pane">
           <ElTabs v-model="inspectorTab" class="inspector-tabs">
             <ElTabPane :label="t('评分与待入座')" name="score">
               <section v-if="rotationContext" class="rotation-summary">
@@ -1427,7 +1435,7 @@ onMounted(() =>
 
             <ElTabPane :label="t('方案历史 ({0})', history.length)" name="history">
               <div class="history-filters">
-                <ElInput v-model="historySearch" size="small" clearable :placeholder="t('搜索方案名称')" :prefix-icon="Search" />
+                <ElInput v-model="historySearch" size="small" clearable :aria-label="t('搜索方案名称')" :placeholder="t('搜索方案名称')" :prefix-icon="Search" />
                 <ElRadioGroup v-model="historyStatus" size="small">
                   <ElRadioButton value="">{{ t('全部') }}</ElRadioButton>
                   <ElRadioButton value="已启用">{{ t('已启用') }}</ElRadioButton>
@@ -1699,10 +1707,10 @@ onMounted(() =>
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 10px 14px;
-  padding: 12px 24px;
-  background: #ffffff;
-  border-bottom: 1px solid var(--brand-border);
+  gap: 8px 12px;
+  padding: 10px 22px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .toolbar-left,
@@ -1710,12 +1718,16 @@ onMounted(() =>
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.toolbar-right :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .toolbar-divider {
   width: 1px;
-  height: 18px;
+  height: 16px;
   background: var(--border-hairline);
   margin: 0 2px;
 }
@@ -1725,6 +1737,28 @@ onMounted(() =>
   font-weight: 600;
   color: var(--ink-primary);
 }
+
+.plan-status-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.plan-status-inline i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.plan-status-inline.is-success { color: var(--status-ok); }
+.plan-status-inline.is-warning { color: var(--status-warn); }
+.plan-status-inline.is-primary { color: var(--primary); }
+.plan-status-inline.is-info { color: var(--ink-muted); }
 
 .plan-list-wrap {
   display: flex;
@@ -1779,9 +1813,9 @@ onMounted(() =>
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 316px;
-  gap: 16px;
-  padding: 16px 24px 24px;
+  grid-template-columns: minmax(0, 1fr) 332px;
+  gap: 0;
+  padding: 0;
 }
 
 .seating-workspace.no-inspector {
@@ -1792,6 +1826,8 @@ onMounted(() =>
   min-width: 0;
   display: flex;
   flex-direction: column;
+  padding: 16px 22px 24px;
+  overflow: auto;
 }
 
 .empty-canvas {
@@ -1839,8 +1875,26 @@ onMounted(() =>
   color: var(--primary);
 }
 
-.canvas-board {
-  padding: 14px 16px;
+.canvas-board.studio-stage {
+  padding: 18px 20px 22px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.canvas-board.studio-stage .podium:not(.podium-side) {
+  max-width: 340px;
+  min-width: 180px;
+  margin: 0 auto 14px;
+  padding: 6px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-bottom: 2px solid var(--primary);
+  border-radius: var(--radius-sm);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-xs);
 }
 
 .seating-scroll {
@@ -1851,24 +1905,24 @@ onMounted(() =>
 .seat-axis-header {
   display: grid;
   place-items: center;
-  min-height: 34px;
-  border-radius: 7px;
-  background: var(--bg-table-head);
-  border: 1px solid var(--border-hairline);
-  color: var(--ink-secondary);
+  min-height: 30px;
+  border-radius: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--ink-muted);
   font-size: var(--fs-meta);
-  font-weight: 600;
+  font-weight: 500;
   user-select: none;
 }
 
 .seat-axis-corner {
   font-size: var(--fs-meta);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 
 .seat-axis-row {
-  min-height: 78px;
+  min-height: 76px;
   font-size: var(--fs-meta);
 }
 
@@ -1878,13 +1932,14 @@ onMounted(() =>
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 4px;
-  min-height: 78px;
-  padding: 8px 10px;
+  gap: 5px;
+  min-height: 76px;
+  padding: 9px 10px;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--ink-primary);
+  box-shadow: var(--shadow-xs);
   font: inherit;
   text-align: center;
   cursor: pointer;
@@ -1894,18 +1949,18 @@ onMounted(() =>
 .seat-card.occupied {
   background: var(--bg-surface);
   border-color: var(--border-hairline);
-  border-left: 3px solid var(--primary);
 }
 
 .seat-card.occupied:hover:not(:disabled) {
   border-color: var(--primary);
-  background: var(--primary-tint);
-  box-shadow: var(--focus-ring);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .seat-card.vacant {
-  background: var(--bg-subtle);
+  background: rgba(255, 255, 255, 0.55);
   border: 1px dashed var(--border-strong);
+  box-shadow: none;
   color: var(--ink-muted);
 }
 
@@ -1917,7 +1972,6 @@ onMounted(() =>
 .seat-card.locked {
   background: var(--status-warn-bg);
   border-color: var(--status-warn-border);
-  border-left: 3px solid var(--status-warn);
 }
 
 .seat-card.chosen {
@@ -2021,15 +2075,16 @@ onMounted(() =>
 .seat-nonseat {
   display: grid;
   place-items: center;
-  min-height: 78px;
+  min-height: 76px;
   border-radius: var(--radius-sm);
   font-size: var(--fs-meta);
 }
 
 .seat-nonseat.aisle {
-  background: var(--bg-subtle);
-  border: 1px dashed var(--border-strong);
+  background: transparent;
+  border: 0;
   color: var(--ink-muted);
+  opacity: 0.72;
 }
 
 .seat-nonseat.unavailable {
@@ -2043,9 +2098,29 @@ onMounted(() =>
 }
 
 .inspector-pane {
-  padding: 12px 14px;
+  padding: 12px 16px 18px;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-hairline);
   overflow: auto;
-  max-height: calc(100vh - 150px);
+  height: 100%;
+}
+
+.inspector-tabs :deep(.el-tabs__header) {
+  margin-bottom: 14px;
+}
+
+.inspector-tabs :deep(.el-tabs__item) {
+  padding: 0 11px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+}
+
+.inspector-tabs :deep(.el-tabs__item:first-child) {
+  padding-left: 0;
+}
+
+.inspector-tabs :deep(.el-tabs__item:last-child) {
+  padding-right: 0;
 }
 
 .unseated-box {
@@ -2089,11 +2164,9 @@ onMounted(() =>
 }
 
 .score-summary {
-  padding: 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
-  margin-bottom: 12px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 14px;
 }
 
 .score-head {
@@ -2102,11 +2175,13 @@ onMounted(() =>
   align-items: baseline;
   margin-bottom: 8px;
   font-size: var(--fs-meta);
+  color: var(--ink-secondary);
 }
 
 .score-head strong {
   font-size: var(--fs-display);
-  color: var(--primary);
+  color: var(--ink-primary);
+  letter-spacing: -0.02em;
 }
 
 .rating-list {

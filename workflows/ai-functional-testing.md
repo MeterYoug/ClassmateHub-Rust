@@ -68,3 +68,15 @@
 - **控制台与运行时异常**：明确给出 `console.error` 与 `pageerror` 数量（应为 0）。
 - **视觉读图核对与截图处置**：说明已亲自核对的画面数；无问题则注明「已清理全部验收截图」，有问题则列出保留的问题截图路径。
 - **未覆盖项与限制**：如实说明原生系统文件对话框或本机缺失环境等未实操项。
+
+---
+
+## 4. 开发期交互调试与无障碍巡检（Chrome DevTools MCP + `a11y-debugging`）
+
+在自动化回归脚本（`scripts/ai-e2e-harness.py`）之外，开发排障与无障碍验收可搭配 **Chrome DevTools MCP** 与项目级技能 `.agents/skills/a11y-debugging/` 使用，二者职责分工如下：
+
+- **`scripts/ai-e2e-harness.py`（Playwright）**：负责固定核心流程批量回归、隔离截图留痕与一键清理，作为每次发布前的标准验收底座。
+- **Chrome DevTools MCP + `a11y-debugging`**：负责开发期实时检查 DOM / 样式 / 控制台 Issue、抓取无障碍树（`take_snapshot`）、排查键盘 `Tab` 焦点陷阱，以及逐套皮肤复核对比度与语义标签。
+  - **L2 隔离预览**：沿用全局已配置的 `chrome-devtools` MCP（`--isolated` 模式）直连本地 `vite` 或 `dist/` 预览地址。
+  - **L1 直连 WebView2**：按第 1 节注入隔离 `CLASSMATEHUB_DATA_DIR` 与 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` 启动开发版桌面端后，使用 `chrome-devtools-mcp --browserUrl http://127.0.0.1:9222` 附着调试（严禁触碰真实数据目录）。
+  - **常驻四项无障碍检查**：文档全局属性（`lang` / `title` / `viewport`）、标题层级无跳级、零无名称图标按钮与零孤立表单输入、五套 `[data-theme]` 皮肤文本与交互控件满足 WCAG AA 对比度基线。

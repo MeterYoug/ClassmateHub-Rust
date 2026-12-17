@@ -292,7 +292,7 @@ const trendSubjectOptions = computed(() => [
         <p v-if="distribution.status === 'not_applicable'" class="review-empty">{{ t('本场未设置计分科目') }}</p>
         <p v-else-if="!distribution.scored_count" class="review-empty">{{ t('所选维度暂无有效成绩') }}</p>
         <template v-else>
-          <h3>{{ t('分数段分布') }}</h3>
+          <h2>{{ t('分数段分布') }}</h2>
           <ul class="review-bands">
             <li v-for="band in distribution.bands" :key="band.minimum_percent">
               <span>{{ bandLabels[band.minimum_percent] }}</span>
@@ -301,7 +301,7 @@ const trendSubjectOptions = computed(() => [
               <span>{{ t('{0} 人', band.count) }} · {{ formatRate(band.ratio_bp) }}</span>
             </li>
           </ul>
-          <h3>{{ t('等级分布') }}</h3>
+          <h2>{{ t('等级分布') }}</h2>
           <ul class="review-grades">
             <li v-for="(count, grade) in distribution.grade_counts" :key="grade">{{ grade }} · {{ t('{0} 人', count) }}</li>
           </ul>
@@ -515,6 +515,7 @@ const trendSubjectOptions = computed(() => [
 .review-empty { background: var(--bg-subtle); }
 .review-alert { background: var(--status-warn-bg); color: var(--status-warn); }
 ul.review-alert { padding-inline-start: 32px; }
+.score-review h2,
 .score-review h3 { margin: 0; font-size: var(--fs-body); font-weight: 600; }
 .review-bands, .review-grades { list-style: none; margin: 0; padding: 0; }
 .review-bands li { display: grid; grid-template-columns: 100px 105px minmax(20px, 1fr) 145px; align-items: center; gap: 8px; margin-block: 6px; }

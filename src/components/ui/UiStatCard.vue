@@ -3,7 +3,7 @@ defineProps({
   label: { type: String, required: true },
   value: { type: [String, Number], required: true },
   hint: { type: String, default: '' },
-  tone: { type: String, default: 'theme' }, // theme | muted | ok | warn | danger
+  tone: { type: String, default: 'muted' }, // theme | muted | ok | warn | danger
 })
 </script>
 

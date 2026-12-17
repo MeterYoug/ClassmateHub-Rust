@@ -714,7 +714,7 @@ defineExpose({ isBusy: () => busy.value || preview.value, hasUnsavedChanges: () 
         <ElButton v-if="editable && newStudents.length" class="exam-add-students" @click="addNewStudents">{{ t('补录 {0} 名新增考生', newStudents.length) }}</ElButton>
         <details class="exam-details" v-if="draft.candidates.length">
           <summary>{{ t('查看考生名单') }}</summary>
-          <ElInput v-model="search" clearable :placeholder="t('搜索班级、学号或姓名')" />
+          <ElInput v-model="search" clearable :aria-label="t('搜索班级、学号或姓名')" :placeholder="t('搜索班级、学号或姓名')" />
           <ul class="exam-candidates">
             <li v-for="candidate in shownCandidates" :key="candidate.id">
               <span>{{ candidate.class_name }} · {{ candidate.student_no }} · {{ candidate.student_name }}<small v-if="candidate.exam_no">{{ t('考号') }} {{ candidate.exam_no }}</small></span>

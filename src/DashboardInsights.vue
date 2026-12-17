@@ -26,11 +26,15 @@ const activeDashboardClass = computed(() =>
 )
 
 const gradeColors = {
-  A: '#2f8f6b',
-  B: '#3d82c4',
-  C: '#d8962c',
-  D: '#d65c5c',
-  E: '#8d5b9e',
+  A: { fg: '#15803D', bg: '#EAFBF0', bar: '#15803D' },
+  B: { fg: '#1D5FD6', bg: '#EEF4FD', bar: '#1D5FD6' },
+  C: { fg: '#B45309', bg: '#FFF5E5', bar: '#B45309' },
+  D: { fg: '#CF2222', bg: '#FEEFEF', bar: '#CF2222' },
+  E: { fg: '#6D28D9', bg: '#F3EEFF', bar: '#6D28D9' },
+}
+
+function gradeStyle(grade) {
+  return gradeColors[grade] ?? { fg: '#465F56', bg: '#EDF4F0', bar: '#465F56' }
 }
 
 function formatRatio(ratioBp) {
@@ -134,12 +138,6 @@ watch(
   },
   { immediate: true },
 )
-
-function reminderLevelType(level) {
-  if (level === 'warning') return 'danger'
-  if (level === 'important') return 'warning'
-  return 'info'
-}
 
 function reminderLevelText(level) {
   if (level === 'warning') return t('警告')
@@ -271,14 +269,13 @@ function openStudentProfile(studentId) {
           :class="`level-${item.level}`"
         >
           <div class="reminder-main">
-            <ElTag :type="reminderLevelType(item.level)" size="small" effect="dark" round>
-              {{ reminderLevelText(item.level) }}
-            </ElTag>
+            <span class="reminder-level" :class="`level-${item.level}`">
+              <i aria-hidden="true"></i>{{ reminderLevelText(item.level) }}
+            </span>
             <span class="reminder-text">{{ reminderTitle(item) }}</span>
           </div>
           <ElButton
             size="small"
-            plain
             :disabled="disabled"
             @click="triggerReminder(item)"
           >
@@ -306,9 +303,9 @@ function openStudentProfile(studentId) {
         >
           <div class="class-card-top">
             <strong class="class-card-name">{{ item.name }}</strong>
-            <ElTag :type="classReadiness(item).type" size="small" effect="light" round>
-              {{ t(classReadiness(item).label) }}
-            </ElTag>
+            <span class="class-ready-dot" :class="`is-${classReadiness(item).type}`">
+              <i aria-hidden="true"></i>{{ t(classReadiness(item).label) }}
+            </span>
           </div>
           <div class="class-card-sub">
             <span v-if="item.school_year">{{ item.school_year }}</span>
@@ -390,7 +387,13 @@ function openStudentProfile(studentId) {
                 :key="bucket.grade"
                 class="grade-bar-row"
               >
-                <span class="grade-pill" :style="{ background: gradeColors[bucket.grade] || '#5b7c70' }">
+                <span
+                  class="grade-pill"
+                  :style="{
+                    color: gradeStyle(bucket.grade).fg,
+                    background: gradeStyle(bucket.grade).bg,
+                  }"
+                >
                   {{ bucket.grade }}
                 </span>
                 <div class="grade-track">
@@ -398,7 +401,7 @@ function openStudentProfile(studentId) {
                     class="grade-fill"
                     :style="{
                       width: `${Math.min(100, (bucket.ratio_bp ?? 0) / 100)}%`,
-                      background: gradeColors[bucket.grade] || '#5b7c70',
+                      background: gradeStyle(bucket.grade).bar,
                     }"
                   ></div>
                 </div>

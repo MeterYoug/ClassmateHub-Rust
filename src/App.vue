@@ -27,7 +27,7 @@ import LockScreen from './LockScreen.vue'
 import SecurityLock from './SecurityLock.vue'
 import DashboardInsights from './DashboardInsights.vue'
 import GlobalSearchDialog from './GlobalSearchDialog.vue'
-import { UiCard, UiPageTabs, UiSectionHeader, UiStatCard, UiTag, UiThemeSwitcher } from './components/ui/index.js'
+import { UiPageTabs, UiSectionHeader, UiThemeSwitcher } from './components/ui/index.js'
 import { termLabel } from './classOptions.js'
 import { confirmAction, notifyError } from './ui.js'
 
@@ -492,7 +492,6 @@ onBeforeUnmount(() => {
             <span class="topbar-crumb">{{ t(currentDomainLabel) }}</span>
             <span class="topbar-sep" aria-hidden="true">/</span>
             <h1>{{ t(currentTopbar.title) }}</h1>
-            <span v-if="currentTopbar.subtitle" class="topbar-subtitle">{{ t(currentTopbar.subtitle) }}</span>
           </div>
           <div class="topbar-right">
             <button
@@ -507,23 +506,13 @@ onBeforeUnmount(() => {
               <span class="search-trigger-label">{{ t('搜索') }}</span>
               <kbd class="search-trigger-kbd">{{ searchShortcutLabel }}</kbd>
             </button>
-            <ElButton
-              v-if="appLock.enabled && !appLock.locked"
-              class="lock-workspace-button"
-              :icon="Lock"
-              :loading="lockPending"
-              size="small"
-              aria-keyshortcuts="Control+Shift+L Meta+Shift+L"
-              @click="lockWorkspace"
-            >{{ t('锁定') }}</ElButton>
             <div v-if="showGlobalClassPicker" class="global-class-picker">
-              <span>{{ t('当前班级') }}</span>
               <ElSelect
                 :model-value="selectedClassId"
                 :aria-label="t('当前班级')"
                 :disabled="navigationBlocked || !classes.length"
                 :placeholder="t('暂无班级')"
-                size="default"
+                size="small"
                 @change="handleGlobalClassChange"
               >
                 <ElOption
@@ -534,9 +523,15 @@ onBeforeUnmount(() => {
                 />
               </ElSelect>
             </div>
-            <span class="status-pill" :class="{ offline: !serviceConnected }" :title="localizeMessage(desktopStatus)" role="status">
-              <i aria-hidden="true"></i><span class="status-text">{{ localizeMessage(desktopStatus) }}</span>
-            </span>
+            <ElButton
+              v-if="appLock.enabled && !appLock.locked"
+              class="lock-workspace-button"
+              :icon="Lock"
+              :loading="lockPending"
+              size="small"
+              aria-keyshortcuts="Control+Shift+L Meta+Shift+L"
+              @click="lockWorkspace"
+            >{{ t('锁定') }}</ElButton>
             <ElSelect
               class="language-picker"
               :model-value="locale"
@@ -546,6 +541,9 @@ onBeforeUnmount(() => {
             >
               <ElOption v-for="language in languages" :key="language.id" :label="language.name" :value="language.id" />
             </ElSelect>
+            <span class="status-pill" :class="{ offline: !serviceConnected }" :title="localizeMessage(desktopStatus)" role="status">
+              <i aria-hidden="true"></i><span class="status-text">{{ localizeMessage(desktopStatus) }}</span>
+            </span>
           </div>
         </header>
 
@@ -619,51 +617,54 @@ onBeforeUnmount(() => {
             @recovery-changed="handleRecoveryChanged"
           />
           <section v-else class="content">
-            <UiCard variant="tinted" padding="lg" class="hero">
-              <div class="hero-body">
-                <div class="hero-top">
-                  <UiTag :tone="readinessTone" dot>{{ t(readiness.tagLabel) }}</UiTag>
-                </div>
+            <header class="workspace-masthead">
+              <div class="masthead-main">
                 <h2>{{ localizeMessage(readiness.title) }}</h2>
-                <p class="hero-desc">{{ localizeMessage(readiness.description) }}</p>
-                <div class="hero-actions">
-                  <ElButton type="primary" size="large" @click="readiness.ctaTarget()">
-                    {{ t(readiness.ctaLabel) }}
-                  </ElButton>
-                  <ElButton v-if="dashboardClass" size="large" @click="navigate('management', 'students', true)">
-                    {{ t('导入学生') }}
-                  </ElButton>
-                  <ElButton v-if="dashboardClass" size="large" @click="navigate('scores')">
-                    {{ t('管理成绩') }}
-                  </ElButton>
-                  <ElButton v-if="dashboardClass && !readiness.ready" size="large" @click="navigate('seating')">
-                    {{ t('进入排座页') }}
-                  </ElButton>
-                </div>
+                <p class="masthead-desc">
+                  <span class="readiness-inline" :class="`tone-${readinessTone}`">
+                    <i aria-hidden="true"></i>{{ t(readiness.tagLabel) }}
+                  </span>
+                  <span class="masthead-dot" aria-hidden="true">·</span>
+                  <span>{{ localizeMessage(readiness.description) }}</span>
+                </p>
               </div>
-            </UiCard>
+              <div class="masthead-actions">
+                <ElButton type="primary" @click="readiness.ctaTarget()">
+                  {{ t(readiness.ctaLabel) }}
+                </ElButton>
+                <ElButton v-if="dashboardClass" @click="navigate('management', 'students', true)">
+                  {{ t('导入学生') }}
+                </ElButton>
+                <ElButton v-if="dashboardClass" @click="navigate('scores')">
+                  {{ t('管理成绩') }}
+                </ElButton>
+                <ElButton v-if="dashboardClass && !readiness.ready" @click="navigate('seating')">
+                  {{ t('进入排座页') }}
+                </ElButton>
+              </div>
+            </header>
 
-            <div v-if="dashboardClass" class="hero-kpi-grid">
-              <UiStatCard
-                :label="t('在用学生')"
-                :value="dashboardClass.students"
-                :hint="`${dashboardClass.students} ${t('名学生')}`"
-              />
-              <UiStatCard
-                :label="t('最大座位数')"
-                :value="dashboardClass.max_seats"
-                :hint="`${dashboardClass.layouts} ${t('个可用布局')}`"
-              />
-              <UiStatCard
-                :label="t('考试记录')"
-                :value="dashboardClass.exams"
-                :hint="`${dashboardClass.exams} ${t('次考试')}`"
-              />
-              <UiStatCard
-                :label="t('排座方案')"
-                :value="dashboardClass.plans"
-                :hint="`${dashboardClass.rules} ${t('条规则')}`"
-              />
+            <div v-if="dashboardClass" class="metrics-strip">
+              <div class="metric-cell">
+                <span class="metric-label">{{ t('在用学生') }}</span>
+                <strong class="metric-value">{{ dashboardClass.students }}</strong>
+                <span class="metric-hint">{{ dashboardClass.students }} {{ t('名学生') }}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">{{ t('最大座位数') }}</span>
+                <strong class="metric-value">{{ dashboardClass.max_seats }}</strong>
+                <span class="metric-hint">{{ dashboardClass.layouts }} {{ t('个可用布局') }}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">{{ t('考试记录') }}</span>
+                <strong class="metric-value">{{ dashboardClass.exams }}</strong>
+                <span class="metric-hint">{{ dashboardClass.exams }} {{ t('次考试') }}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">{{ t('排座方案') }}</span>
+                <strong class="metric-value">{{ dashboardClass.plans }}</strong>
+                <span class="metric-hint">{{ dashboardClass.rules }} {{ t('条规则') }}</span>
+              </div>
             </div>
 
             <DashboardInsights
@@ -677,7 +678,7 @@ onBeforeUnmount(() => {
               @generation-update="dbGeneration = $event"
             />
 
-            <UiCard padding="md" class="prep-ruler-card">
+            <section class="prep-section">
               <UiSectionHeader
                 :title="t('排座准备流程')"
                 :subtitle="t('按步骤补齐资料，点击卡片直达对应模块')"
@@ -685,40 +686,36 @@ onBeforeUnmount(() => {
               <ol class="steps">
                 <li v-for="step in steps" :key="step.title" class="step-card">
                   <button type="button" class="dashboard-step" @click="navigate(step.target, step.section)">
-                    <div class="step-track">
-                      <i
-                        class="step-dot"
-                        :class="{ ready: step.count ? !!dashboardClass?.[step.count] : !!classes.length }"
-                        aria-hidden="true"
-                      ></i>
-                      <i class="step-line" aria-hidden="true"></i>
-                    </div>
                     <div class="step-head">
-                      <span class="step-index">{{ t(step.title) }}</span>
-                      <UiTag
-                        v-if="step.count"
-                        :tone="dashboardClass?.[step.count] ? 'ok' : 'neutral'"
+                      <span class="step-title-group">
+                        <i
+                          class="step-dot"
+                          :class="{ ready: step.count ? !!dashboardClass?.[step.count] : !!classes.length }"
+                          aria-hidden="true"
+                        ></i>
+                        <span class="step-index">{{ t(step.title) }}</span>
+                      </span>
+                      <span
+                        class="step-status-text"
+                        :class="{
+                          'is-ready': step.count ? !!dashboardClass?.[step.count] : !!classes.length,
+                        }"
                       >
-                        {{ dashboardClass?.[step.count] ? t('已就绪') : t('待准备') }}
-                      </UiTag>
-                      <UiTag
-                        v-else
-                        :tone="classes.length ? 'theme' : 'warn'"
-                      >
-                        {{ classes.length ? t('{0} 个班级', classes.length) : t('待创建') }}
-                      </UiTag>
+                        <template v-if="step.count">{{ dashboardClass?.[step.count] ? t('已就绪') : t('待准备') }}</template>
+                        <template v-else>{{ classes.length ? t('{0} 个班级', classes.length) : t('待创建') }}</template>
+                      </span>
                     </div>
                     <span class="step-desc">{{ t(step.description) }}</span>
                     <div class="step-foot">
                       <span v-if="step.count && dashboardClass">{{ dashboardClass[step.count] }} {{ t(step.unit) }}</span>
                       <span v-else-if="!step.count">{{ t('管理学期、年级与科目') }}</span>
                       <span v-else>{{ t('请先创建班级') }}</span>
-                      <span class="step-arrow">{{ t('前往 →') }}</span>
+                      <span class="step-arrow" aria-hidden="true">→</span>
                     </div>
                   </button>
                 </li>
               </ol>
-            </UiCard>
+            </section>
           </section>
         </main>
       </div>

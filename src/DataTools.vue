@@ -723,6 +723,7 @@ onMounted(() =>
         <ElInput
           v-model="profileSearch"
           clearable
+          :aria-label="t('搜索配置名称')"
           :placeholder="t('搜索配置名称')"
           :prefix-icon="Search"
           style="width: 220px"
@@ -745,8 +746,8 @@ onMounted(() =>
 
       <div class="table-card">
         <ElTable :data="filteredProfiles" :empty-text="t('暂无模型配置，点击上方「新增模型配置」添加')">
-          <ElTableColumn type="index" :label="t('序号')" width="70" />
-          <ElTableColumn :label="t('配置名称')" min-width="180">
+          <ElTableColumn type="index" :label="t('序号')" width="62" />
+          <ElTableColumn :label="t('配置名称')" min-width="150">
             <template #default="{ row }">
               <div class="name-cell">
                 <strong>{{ row.profile.name }}</strong>
@@ -754,29 +755,29 @@ onMounted(() =>
               </div>
             </template>
           </ElTableColumn>
-          <ElTableColumn :label="t('供应商')" min-width="170">
+          <ElTableColumn :label="t('供应商')" min-width="140">
             <template #default="{ row }">{{ providerLabel(row.profile.provider) }}</template>
           </ElTableColumn>
-          <ElTableColumn :label="t('模型')" min-width="180">
+          <ElTableColumn :label="t('模型')" min-width="150">
             <template #default="{ row }">
               <code>{{ row.profile.settings.model }}</code>
             </template>
           </ElTableColumn>
-          <ElTableColumn :label="t('凭据')" width="110">
+          <ElTableColumn :label="t('凭据')" width="96">
             <template #default="{ row }">
               <ElTag size="small" :type="row.has_key ? 'success' : 'info'" effect="plain">
                 {{ row.has_key ? t('已存凭据') : t('无密钥') }}
               </ElTag>
             </template>
           </ElTableColumn>
-          <ElTableColumn :label="t('状态')" width="90">
+          <ElTableColumn :label="t('状态')" width="86">
             <template #default="{ row }">
               <ElTag size="small" :type="row.profile.active ? 'success' : 'info'" effect="light">
                 {{ row.profile.active ? t('正常') : t('停用') }}
               </ElTag>
             </template>
           </ElTableColumn>
-          <ElTableColumn :label="t('操作')" width="260" fixed="right">
+          <ElTableColumn :label="t('操作')" width="240" fixed="right">
             <template #default="{ row }">
               <ElButton link type="primary" :disabled="busy || !!editor" @click="testConnection(row)">{{ t('测试连接') }}</ElButton>
               <ElButton
@@ -996,6 +997,11 @@ onMounted(() =>
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-top: 16px;
+  align-items: stretch;
+}
+
+.backup-split > .page-card {
+  margin-top: 0;
 }
 
 .safe-card h3,

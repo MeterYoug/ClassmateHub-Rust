@@ -695,6 +695,7 @@ onMounted(() => {
                 <ElInput
                   v-model="scoreSearch"
                   clearable
+                  :aria-label="t('搜索学号或姓名')"
                   :placeholder="t('搜索学号或姓名')"
                   :prefix-icon="Search"
                   style="width: 220px"

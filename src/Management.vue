@@ -784,19 +784,23 @@ function clearFilters() {
 
 function colMinWidth(field) {
   const map = {
-    name: 130,
-    student_no: 110,
-    height: 125,
+    name: 108,
+    student_no: 104,
+    gender: 66,
+    height: 118,
+    eyesight: 86,
+    score_level: 86,
+    discipline: 90,
     subjects: 200,
     config: 230,
-    notes: 150,
-    remark: 140,
+    notes: 130,
+    remark: 120,
     grade: 110,
-    school_year: 115,
+    school_year: 112,
     student_id: 150,
     other_student_id: 150,
   }
-  return map[field.key] ?? 96
+  return map[field.key] ?? 90
 }
 
 watch([section, () => props.classId], ([nextSection], [previousSection]) => {
@@ -916,6 +920,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         <ElInput
           v-model="search"
           clearable
+          :aria-label="t('搜索{0}资料', t(current.label))"
           :placeholder="t('搜索{0}资料', t(current.label))"
           :prefix-icon="Search"
           style="width: 210px"
@@ -1024,17 +1029,19 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             </template>
           </ElTableColumn>
 
-          <ElTableColumn :label="t('操作')" :width="section === 'classes' ? 175 : section === 'classrooms' ? 170 : 90" fixed="right">
+          <ElTableColumn :label="t('操作')" :width="section === 'classes' ? 196 : section === 'classrooms' ? 184 : 84" fixed="right">
             <template #default="{ row }">
-              <ElButton link type="primary" :disabled="saving" @click="edit(row)">
-                {{ section === 'classrooms' ? t('编辑与布局') : t('编辑') }}
-              </ElButton>
-              <ElButton v-if="section === 'classes'" link type="primary" :icon="CopyDocument" :disabled="saving" @click="beginCopy(row)">
-                {{ t('复制到新学期') }}
-              </ElButton>
-              <ElButton v-if="section === 'classrooms'" link type="info" :disabled="saving" @click="openPositionsDrawer(row)">
-                {{ t('座位明细') }}
-              </ElButton>
+              <div class="table-row-actions">
+                <ElButton link type="primary" :disabled="saving" @click="edit(row)">
+                  {{ section === 'classrooms' ? t('编辑与布局') : t('编辑') }}
+                </ElButton>
+                <ElButton v-if="section === 'classes'" link type="primary" :icon="CopyDocument" :disabled="saving" @click="beginCopy(row)">
+                  {{ t('复制到新学期') }}
+                </ElButton>
+                <ElButton v-if="section === 'classrooms'" link type="info" :disabled="saving" @click="openPositionsDrawer(row)">
+                  {{ t('座位明细') }}
+                </ElButton>
+              </div>
             </template>
           </ElTableColumn>
         </ElTable>
@@ -1095,6 +1102,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             <ElInput
               v-model.number="ruleMaxRow"
               type="number"
+              :aria-label="t('限坐前几排')"
               :min="1"
               :max="Math.max(10, parsedRule(originalRecord || {}).max_row || 0)"
               :placeholder="t('请输入 1 至 50 的整数')"
@@ -1171,6 +1179,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               <ElInput
                 v-else-if="field.key === 'school_stage'"
                 :model-value="t(form[field.key])"
+                :aria-label="t(field.label)"
                 :placeholder="t(field.placeholder)"
                 :disabled="saving"
                 readonly
@@ -1179,6 +1188,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                 v-else
                 v-model="form[field.key]"
                 :type="field.type === 'number' ? 'number' : 'text'"
+                :aria-label="t(field.label)"
                 :step="field.key === 'height' ? '0.1' : '1'"
                 :placeholder="t(field.placeholder || '')"
                 :disabled="saving"
@@ -1250,7 +1260,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           </div>
           <div class="form-field">
             <span class="form-label">{{ t('目标学年') }}<span class="form-label-note">{{ t('选填') }}</span></span>
-            <ElInput v-model="copyOptions.school_year" :disabled="saving" :placeholder="t('选填，例如：2026-2027')" />
+            <ElInput v-model="copyOptions.school_year" :aria-label="t('目标学年')" :disabled="saving" :placeholder="t('选填，例如：2026-2027')" />
           </div>
           <div class="form-field" :class="{ 'is-error': !!copyErrors.term }">
             <span class="form-label is-required">{{ t('目标学期') }}</span>
@@ -1380,7 +1390,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             </div>
             <div class="form-field">
               <span class="form-label">{{ t('同桌分组') }}<span class="form-label-note">{{ t('选填') }}</span></span>
-              <ElInput v-model="positionForm.desk_group" :disabled="saving" :placeholder="t('选填，可留空')" />
+              <ElInput v-model="positionForm.desk_group" :aria-label="t('同桌分组')" :disabled="saving" :placeholder="t('选填，可留空')" />
             </div>
             <div class="form-field">
               <span class="form-label">{{ t('状态') }}</span>

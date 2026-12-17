@@ -1,14 +1,14 @@
 /* ============================================================================
-   ClassmateHub Design Tokens & Multi-Skin Theme Engine
-   - Strictly 2 font families (system UI + tabular-nums) & 3 font size steps:
+   ClassmateHub Studio Design Tokens & Multi-Skin Theme Engine (v2.0)
+   - Strictly 1 sans family stack (+ tabular-nums) & 3 font size steps:
      --fs-display: 22px | --fs-body: 14px | --fs-meta: 12px
-   - Flat, clean surfaces (no gradients, glow shadows, or bouncy hover motion).
-   - 4 Full-Spectrum Skins driven by [data-theme]:
-     violet (default) | azure | cobalt | emerald
+   - Calm, border-disciplined modern desktop studio surfaces (Linear/Notion craft).
+   - 5 Distinct Full-Spectrum Skins driven by [data-theme]:
+     violet (Studio Indigo) | sky (Sky Azure) | azure (Warm Paper) | cobalt (Graphite Slate) | emerald (Botanical Pine)
    ============================================================================ */
 
 :root {
-  /* Typographic System (2 families max, 3 size levels strictly) */
+  /* Typographic System (1 versatile sans stack + tabular-nums, 3 size levels) */
   --font-sans: "Inter", "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
   --el-font-family: var(--font-sans);
 
@@ -16,17 +16,20 @@
   --fs-body: 14px;
   --fs-meta: 12px;
 
-  /* Geometry */
+  /* Geometry & Motion */
   --radius-sm: 8px;
-  --radius-md: 12px;
+  --radius-md: 10px;
   --radius-lg: 14px;
   --el-border-radius-base: 8px;
   --el-border-radius-small: 6px;
-  --sidebar-w: 228px;
-  --topbar-h: 58px;
+  --sidebar-w: 220px;
+  --topbar-h: 52px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.045);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06);
+  --canvas-dot: rgba(15, 23, 42, 0.055);
 
-  /* Shared Semantic Status Colors */
+  /* Shared Semantic Status Colors (WCAG AA >= 4.65:1 on both white & tint) */
   --status-ok: #15803D;
   --status-ok-hover: #166534;
   --status-ok-bg: #EAFBF0;
@@ -35,19 +38,19 @@
   --status-warn-hover: #92400E;
   --status-warn-bg: #FFF5E5;
   --status-warn-border: #F6D8A8;
-  --status-danger: #DC2626;
+  --status-danger: #CF2222;
   --status-danger-hover: #B91C1C;
   --status-danger-bg: #FEEFEF;
   --status-danger-border: #F8C9C9;
-  --status-info: #2563EB;
-  --status-info-bg: #EDF4FF;
+  --status-info: #1D5FD6;
+  --status-info-bg: #EEF4FD;
   --status-info-border: #C4DBFE;
 
   /* Seat Micro-Badge Harmonized Accents */
-  --gender-boy: #2563EB;
-  --gender-boy-bg: #EDF4FF;
-  --gender-girl: #B8426B;
-  --gender-girl-bg: #FDF0F5;
+  --gender-boy: #1D5FD6;
+  --gender-boy-bg: #EEF4FD;
+  --gender-girl: #B23A64;
+  --gender-girl-bg: #FDF1F5;
 }
 
 :root:lang(zh-Hant) {
@@ -91,12 +94,14 @@
 
   --ink-primary: #1B1936;
   --ink-secondary: #565374;
-  --ink-muted: #8480A3;
+  --ink-muted: #6D698C;
 
-  --nav-active-bg: #5243E8;
-  --nav-active-ink: #FFFFFF;
+  --nav-active-bg: #EAE6FF;
+  --nav-active-ink: #3F31CA;
+  --nav-active-icon: #5243E8;
+  --nav-active-border: #DAD3FC;
   --nav-active-shadow: none;
-  --nav-active-bar: transparent;
+  --nav-active-bar: #5243E8;
 
   --el-color-primary: #5243E8;
   --el-color-primary-light-3: #7D72F0;
@@ -108,135 +113,188 @@
 }
 
 /* ============================================================================
-   SKIN 2: 晴空天蓝 Azure Sky
+   SKIN 2: 晴空天蓝 Sky Azure
    ============================================================================ */
-:root[data-theme="azure"] {
-  --primary: #256FF4;
-  --primary-hover: #1A5CD9;
-  --primary-dark: #154BB5;
-  --primary-grad: #256FF4;
-  --primary-tint: #EAF3FF;
-  --primary-tint-strong: #D9E9FF;
-  --primary-border: #BDD7FE;
+:root[data-theme="sky"] {
+  --primary: #0273B0;
+  --primary-hover: #036296;
+  --primary-dark: #03537F;
+  --primary-grad: #0273B0;
+  --primary-tint: #E8F4FE;
+  --primary-tint-strong: #D6ECFD;
+  --primary-border: #B3D9F7;
   --primary-shadow: none;
-  --focus-ring: 0 0 0 2px rgba(37, 111, 244, 0.16);
+  --focus-ring: 0 0 0 2px rgba(2, 115, 176, 0.16);
 
-  --bg-canvas: #F4F8FD;
-  --bg-sidebar: #EFF5FD;
+  --bg-canvas: #F7FBFF;
+  --bg-sidebar: #EDF6FD;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F0F5FC;
-  --bg-hover: #E6EFFB;
-  --bg-table-head: #F3F7FD;
-  --lock-bg: #1B4696;
+  --bg-subtle: #ECF5FC;
+  --bg-hover: #E1EFFA;
+  --bg-table-head: #F1F8FE;
+  --lock-bg: #0C3B5E;
 
-  --border-hairline: #E3ECF7;
-  --border-strong: #C9D8EC;
+  --border-hairline: #DCEAF6;
+  --border-strong: #C0D8EC;
   --card-shadow: none;
 
-  --ink-primary: #14233C;
-  --ink-secondary: #4E607A;
-  --ink-muted: #7D90AA;
+  --ink-primary: #0F2233;
+  --ink-secondary: #435B71;
+  --ink-muted: #556E84;
 
-  --nav-active-bg: #256FF4;
-  --nav-active-ink: #FFFFFF;
-  --nav-active-shadow: none;
-  --nav-active-bar: transparent;
+  --nav-active-bg: #FFFFFF;
+  --nav-active-ink: #0F2233;
+  --nav-active-icon: #0273B0;
+  --nav-active-border: #CFE3F3;
+  --nav-active-shadow: 0 1px 2px rgba(12, 59, 94, 0.06);
+  --nav-active-bar: #0273B0;
 
-  --el-color-primary: #256FF4;
-  --el-color-primary-light-3: #5A96F8;
-  --el-color-primary-light-5: #8AB6FA;
-  --el-color-primary-light-7: #B9D4FC;
-  --el-color-primary-light-8: #D1E3FD;
-  --el-color-primary-light-9: #EAF3FF;
-  --el-color-primary-dark-2: #1A5CD9;
+  --el-color-primary: #0273B0;
+  --el-color-primary-light-3: #3D98CC;
+  --el-color-primary-light-5: #72B6DF;
+  --el-color-primary-light-7: #A9D4EE;
+  --el-color-primary-light-8: #C7E3F5;
+  --el-color-primary-light-9: #E8F4FE;
+  --el-color-primary-dark-2: #036296;
 }
 
 /* ============================================================================
-   SKIN 3: 钴蓝极简 Clean Cobalt
+   SKIN 3: 晨雾书纸 Warm Paper (Prussian Ink)
+   ============================================================================ */
+:root[data-theme="azure"] {
+  --primary: #1D5FD6;
+  --primary-hover: #164EB6;
+  --primary-dark: #123F94;
+  --primary-grad: #1D5FD6;
+  --primary-tint: #EEF4FD;
+  --primary-tint-strong: #DDEAFE;
+  --primary-border: #C1D7FA;
+  --primary-shadow: none;
+  --focus-ring: 0 0 0 2px rgba(29, 95, 214, 0.16);
+
+  --bg-canvas: #FAF8F5;
+  --bg-sidebar: #F3EFE9;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1ECE4;
+  --bg-hover: #EAE3D8;
+  --bg-table-head: #F6F2EC;
+  --lock-bg: #1B3668;
+  --canvas-dot: rgba(66, 52, 34, 0.065);
+
+  --border-hairline: #E8E2D9;
+  --border-strong: #D6CEC2;
+  --card-shadow: none;
+
+  --ink-primary: #1F1C18;
+  --ink-secondary: #575148;
+  --ink-muted: #676056;
+
+  --nav-active-bg: #FFFFFF;
+  --nav-active-ink: #1F1C18;
+  --nav-active-icon: #1D5FD6;
+  --nav-active-border: #E2DBD0;
+  --nav-active-shadow: 0 1px 2px rgba(45, 36, 24, 0.06);
+  --nav-active-bar: #1D5FD6;
+
+  --el-color-primary: #1D5FD6;
+  --el-color-primary-light-3: #5186E4;
+  --el-color-primary-light-5: #84AAEE;
+  --el-color-primary-light-7: #B7CEF6;
+  --el-color-primary-light-8: #D1E0FA;
+  --el-color-primary-light-9: #EEF4FD;
+  --el-color-primary-dark-2: #164EB6;
+}
+
+/* ============================================================================
+   SKIN 4: 极简石墨 Graphite Slate
    ============================================================================ */
 :root[data-theme="cobalt"] {
-  --primary: #2563EB;
-  --primary-hover: #1D4ED8;
-  --primary-dark: #1E40AF;
-  --primary-grad: #2563EB;
-  --primary-tint: #EEF4FF;
-  --primary-tint-strong: #DCE9FF;
-  --primary-border: #C3D8FD;
+  --primary: #1E293B;
+  --primary-hover: #0F172A;
+  --primary-dark: #090E1A;
+  --primary-grad: #1E293B;
+  --primary-tint: #F1F5F9;
+  --primary-tint-strong: #E2E8F0;
+  --primary-border: #CBD5E1;
   --primary-shadow: none;
-  --focus-ring: 0 0 0 2px rgba(37, 99, 235, 0.16);
+  --focus-ring: 0 0 0 2px rgba(30, 41, 59, 0.16);
 
-  --bg-canvas: #F8FAFC;
-  --bg-sidebar: #FFFFFF;
+  --bg-canvas: #F9FAFB;
+  --bg-sidebar: #F3F4F6;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --bg-hover: #E9EFF6;
-  --bg-table-head: #F8FAFC;
-  --lock-bg: #1E3A8A;
+  --bg-subtle: #EFF1F5;
+  --bg-hover: #E5E7EB;
+  --bg-table-head: #F7F8FA;
+  --lock-bg: #0F172A;
 
-  --border-hairline: #E6ECF2;
+  --border-hairline: #E5E7EB;
   --border-strong: #CBD5E1;
   --card-shadow: none;
 
   --ink-primary: #0F172A;
   --ink-secondary: #475569;
-  --ink-muted: #7C8CA1;
+  --ink-muted: #5F6E82;
 
-  --nav-active-bg: #EEF4FF;
-  --nav-active-ink: #2563EB;
-  --nav-active-shadow: none;
-  --nav-active-bar: #2563EB;
+  --nav-active-bg: #FFFFFF;
+  --nav-active-ink: #0F172A;
+  --nav-active-icon: #0F172A;
+  --nav-active-border: #DFE3E8;
+  --nav-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --nav-active-bar: #1E293B;
 
-  --el-color-primary: #2563EB;
-  --el-color-primary-light-3: #5B8CF2;
-  --el-color-primary-light-5: #89AFF6;
-  --el-color-primary-light-7: #B9D1FA;
-  --el-color-primary-light-8: #D1E1FC;
-  --el-color-primary-light-9: #EEF4FF;
-  --el-color-primary-dark-2: #1D4ED8;
+  --el-color-primary: #1E293B;
+  --el-color-primary-light-3: #475569;
+  --el-color-primary-light-5: #64748B;
+  --el-color-primary-light-7: #94A3B8;
+  --el-color-primary-light-8: #CBD5E1;
+  --el-color-primary-light-9: #F1F5F9;
+  --el-color-primary-dark-2: #0F172A;
 }
 
 /* ============================================================================
-   SKIN 4: 清翠松青 Refreshed Emerald
+   SKIN 5: 松雾青瓷 Botanical Pine
    ============================================================================ */
 :root[data-theme="emerald"] {
-  --primary: #148263;
-  --primary-hover: #0E694F;
-  --primary-dark: #0A543F;
-  --primary-grad: #148263;
-  --primary-tint: #EAF7F2;
-  --primary-tint-strong: #D7EFE6;
-  --primary-border: #B6DFCF;
+  --primary: #117659;
+  --primary-hover: #0D5F47;
+  --primary-dark: #0A4B38;
+  --primary-grad: #117659;
+  --primary-tint: #EAF5F0;
+  --primary-tint-strong: #D7EDE4;
+  --primary-border: #B6DCCD;
   --primary-shadow: none;
-  --focus-ring: 0 0 0 2px rgba(20, 130, 99, 0.16);
+  --focus-ring: 0 0 0 2px rgba(17, 118, 89, 0.16);
 
-  --bg-canvas: #F4F9F7;
-  --bg-sidebar: #EEF6F2;
+  --bg-canvas: #F7FAF8;
+  --bg-sidebar: #EFF5F2;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #EFF6F3;
-  --bg-hover: #E5F1EC;
-  --bg-table-head: #F3F9F6;
-  --lock-bg: #124D3C;
+  --bg-subtle: #EDF4F0;
+  --bg-hover: #E3EEE8;
+  --bg-table-head: #F4F9F6;
+  --lock-bg: #0E3D30;
 
-  --border-hairline: #E2EEE9;
-  --border-strong: #C5DBD2;
+  --border-hairline: #E0EBE6;
+  --border-strong: #C7D9D1;
   --card-shadow: none;
 
-  --ink-primary: #132A24;
-  --ink-secondary: #4B675E;
-  --ink-muted: #7C968E;
+  --ink-primary: #13231E;
+  --ink-secondary: #465F56;
+  --ink-muted: #577068;
 
-  --nav-active-bg: #148263;
-  --nav-active-ink: #FFFFFF;
-  --nav-active-shadow: none;
-  --nav-active-bar: transparent;
+  --nav-active-bg: #FFFFFF;
+  --nav-active-ink: #13231E;
+  --nav-active-icon: #117659;
+  --nav-active-border: #D7E6DF;
+  --nav-active-shadow: 0 1px 2px rgba(14, 61, 48, 0.06);
+  --nav-active-bar: #117659;
 
-  --el-color-primary: #148263;
-  --el-color-primary-light-3: #4BA38A;
-  --el-color-primary-light-5: #7CC0AC;
-  --el-color-primary-light-7: #AEDACE;
-  --el-color-primary-light-8: #CBE8DF;
-  --el-color-primary-light-9: #EAF7F2;
-  --el-color-primary-dark-2: #0E694F;
+  --el-color-primary: #117659;
+  --el-color-primary-light-3: #41977E;
+  --el-color-primary-light-5: #72B5A1;
+  --el-color-primary-light-7: #A6D3C5;
+  --el-color-primary-light-8: #C4E3D9;
+  --el-color-primary-light-9: #EAF5F0;
+  --el-color-primary-dark-2: #0D5F47;
 }
 
 /* ============================================================================
@@ -543,4 +601,12 @@
   --el-dialog-bg-color: var(--bg-surface);
   --el-drawer-bg-color: var(--bg-surface);
   --el-dialog-title-font-size: var(--fs-body);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
