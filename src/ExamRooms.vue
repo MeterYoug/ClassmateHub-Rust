@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import { ElButton, ElInput, ElOption, ElSelect, ElTag } from 'element-plus'
 import { locale, localizeMessage, t } from './i18n.js'
-import { confirmAction, notifySuccess } from './ui.js'
+import { confirmAction, formatLocalTime, notifySuccess } from './ui.js'
 import { renderExamRoom } from './planExport.js'
 import WorkflowHelp from './WorkflowHelp.vue'
 
@@ -653,7 +653,7 @@ defineExpose({ isBusy: () => busy.value || preview.value, hasUnsavedChanges: () 
                 <td><strong>{{ plan.name }}</strong><small v-if="plan.note">{{ plan.note }}</small></td>
                 <td><ElTag :type="plan.confirmed ? 'success' : 'info'">{{ t(plan.confirmed ? '已确认' : '草稿') }}</ElTag></td>
                 <td>{{ plan.candidate_count }} / {{ plan.capacity }}</td>
-                <td>{{ plan.room_count }}</td><td>{{ plan.conflict_count }}</td><td>{{ plan.updated_at }}</td>
+                <td>{{ plan.room_count }}</td><td>{{ plan.conflict_count }}</td><td>{{ formatLocalTime(plan.updated_at) }}</td>
                 <td>
                   <ElButton text type="primary" :disabled="busy" @click="openPlan(plan.id)">{{ t(plan.confirmed ? '查看' : '继续编辑') }}</ElButton>
                   <ElButton text :disabled="busy" @click="duplicate(plan)">{{ t('复制为修订版') }}</ElButton>
@@ -669,9 +669,11 @@ defineExpose({ isBusy: () => busy.value || preview.value, hasUnsavedChanges: () 
     <template v-else>
       <div class="exam-panel">
         <div class="exam-toolbar">
-          <ElButton :disabled="busy" @click="returnToList">{{ t('返回方案列表') }}</ElButton>
-          <ElTag :type="draft.confirmed ? 'success' : 'info'">{{ t(draft.confirmed ? '已确认' : '草稿') }}</ElTag>
-          <span v-if="dirty" class="exam-muted">{{ t('未保存的修改') }}</span>
+          <div class="exam-actions">
+            <ElButton :disabled="busy" @click="returnToList">{{ t('返回方案列表') }}</ElButton>
+            <ElTag :type="draft.confirmed ? 'success' : 'info'" effect="light">{{ t(draft.confirmed ? '已确认' : '草稿') }}</ElTag>
+            <span v-if="dirty" class="exam-muted">{{ t('未保存的修改') }}</span>
+          </div>
           <div class="exam-actions">
             <ElButton :icon="QuestionFilled" aria-haspopup="dialog" @click="helpOpen = true">{{ t('帮助') }}</ElButton>
             <ElButton v-if="!draft.confirmed" :disabled="!editable" @click="save()">{{ t('保存草稿') }}</ElButton>
@@ -865,60 +867,139 @@ defineExpose({ isBusy: () => busy.value || preview.value, hasUnsavedChanges: () 
 </template>
 
 <style scoped>
-.exam-workspace { display: grid; gap: 16px; padding: 0 2px 24px; color: var(--el-text-color-primary); }
+.exam-workspace {
+  display: grid;
+  gap: 16px;
+  padding: 24px 28px 40px;
+  color: var(--ink-primary);
+  min-width: 0;
+}
 /* Preserve option label stacking without promoting the controls to separate 3D layers. */
 .exam-workspace :deep(.el-input__wrapper),
 .exam-workspace :deep(.el-select__wrapper) {
   isolation: isolate;
   transform: none;
 }
-.exam-panel { min-width: 0; padding: 18px; border: 1px solid var(--el-border-color-light); border-radius: 12px; background: var(--el-bg-color); }
+.exam-panel {
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+}
 .exam-toolbar, .exam-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .exam-toolbar { justify-content: space-between; margin-bottom: 12px; }
-.exam-toolbar h2 { margin: 0; font-size: 17px; }
+.exam-toolbar h2 { margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--ink-primary); }
 .exam-toolbar .el-button + .el-button, .exam-export .el-button + .el-button { margin-left: 0; }
 .exam-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
-.exam-fields label { display: grid; gap: 5px; font-size: 13px; }
+.exam-fields label { display: grid; gap: 5px; font-size: var(--fs-meta); color: var(--ink-secondary); }
 .exam-fields > .el-button { height: auto; min-height: 32px; padding-block: 6px; white-space: normal; line-height: 1.3; text-align: center; }
-.exam-actions .el-select { width: min(260px, 100%); }
-.exam-room-fields { margin: 14px 0; }
+.exam-actions .el-select { width: 220px; flex: none; }
+.exam-room-fields { margin: 14px 0; grid-template-columns: minmax(140px, 1fr) minmax(200px, 1.4fr) auto; }
+@media (max-width: 960px) {
+  .exam-room-fields { grid-template-columns: 1fr; }
+}
 .exam-details { margin-top: 12px; }
-.exam-details summary { cursor: pointer; padding: 5px 0; }
+.exam-details summary { cursor: pointer; padding: 5px 0; font-size: var(--fs-body); font-weight: 500; color: var(--ink-primary); }
 .exam-export { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .exam-export .el-select { width: 180px; }
-.exam-check { font-size: 13px; }
+.exam-check { font-size: var(--fs-meta); color: var(--ink-secondary); }
 .exam-add-students { margin-top: 8px; }
 .exam-scroll { overflow: auto; }
-.exam-list { width: 100%; text-align: left; border-collapse: collapse; white-space: nowrap; }
-.exam-list th, .exam-list td { padding: 9px; border-bottom: 1px solid var(--el-border-color-light); }
-.exam-list small, .exam-candidates small { display: block; color: var(--el-text-color-secondary); }
-.exam-info, .exam-error { padding: 8px 12px; border-radius: 5px; margin: 8px 0; }
-.exam-info { background: var(--el-color-primary-light-9); }
-.exam-error { color: var(--el-color-danger-dark-2); background: var(--el-color-danger-light-9); }
-.exam-muted { color: var(--el-text-color-secondary); }
+.exam-list { width: 100%; text-align: left; border-collapse: collapse; white-space: nowrap; font-size: var(--fs-body); }
+.exam-list thead th { background: var(--bg-table-head); color: var(--ink-secondary); font-size: var(--fs-meta); font-weight: 600; }
+.exam-list th, .exam-list td { padding: 10px 12px; border-bottom: 1px solid var(--border-hairline); }
+.exam-list tbody tr:hover { background: var(--bg-subtle); }
+.exam-list small, .exam-candidates small { display: block; font-size: var(--fs-meta); color: var(--ink-muted); }
+.exam-info, .exam-error { padding: 10px 14px; border-radius: var(--radius-sm); margin: 8px 0; font-size: var(--fs-meta); }
+.exam-info { background: var(--primary-tint); border: 1px solid var(--primary-border); color: var(--primary); }
+.exam-error { color: var(--status-danger); background: var(--status-danger-bg); border: 1px solid var(--status-danger-border); }
+.exam-muted { font-size: var(--fs-meta); color: var(--ink-muted); }
 .exam-candidates, .exam-conflicts { list-style: none; margin: 8px 0 0; padding: 0; max-height: 240px; overflow: auto; }
-.exam-candidates li { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 4px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.exam-candidates li { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 6px 4px; border-bottom: 1px solid var(--border-hairline); }
 .exam-candidates li span:first-child { min-width: min(240px, 100%); }
 .exam-tabs { display: flex; gap: 8px; overflow: auto; padding: 2px; }
-.exam-tabs button { text-align: left; white-space: nowrap; border: 1px solid var(--el-border-color); border-radius: 7px; padding: 7px 12px; background: var(--el-bg-color); color: inherit; }
-.exam-tabs button[aria-pressed=true] { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.exam-tabs small { display: block; margin-top: 3px; }
+.exam-tabs button {
+  text-align: left;
+  white-space: nowrap;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body);
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+.exam-tabs button:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg-surface); }
+.exam-tabs button[aria-pressed=true] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+.exam-tabs small { display: block; margin-top: 3px; font-size: var(--fs-meta); color: var(--ink-muted); }
 .exam-grid-tools { margin: 12px 0; }
-.exam-plan { display: grid; width: max-content; min-width: 100%; grid-template-areas: 'podium' 'cells'; gap: 7px; }
+.exam-plan {
+  display: grid;
+  width: max-content;
+  min-width: 100%;
+  grid-template-areas: 'podium' 'cells';
+  gap: 10px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
 .exam-plan.podium-back { grid-template-areas: 'cells' 'podium'; }
-.exam-plan.podium-left { grid-template-areas: 'podium cells'; grid-template-columns: 60px auto; }
-.exam-plan.podium-right { grid-template-areas: 'cells podium'; grid-template-columns: auto 60px; }
-.exam-podium { grid-area: podium; display: grid; place-content: center; min-height: 32px; border: 1px solid var(--el-border-color); border-radius: 5px; background: var(--el-fill-color-light); text-align: center; overflow-wrap: anywhere; }
-.exam-cell-grid { grid-area: cells; display: grid; gap: 4px; }
-.exam-coordinate { display: grid; place-content: center; min-height: 22px; font-size: 12px; }
-.exam-seat, .exam-hole { min-height: 68px; overflow-wrap: anywhere; }
-.exam-seat { display: grid; align-content: center; justify-items: center; gap: 1px; padding: 3px; border: 1px solid var(--el-border-color); border-radius: 5px; background: var(--el-bg-color); color: inherit; }
-.exam-seat strong { font-size: 13px; }
-.exam-seat small { font-size: 11px; }
-.exam-seat.unavailable { background: var(--el-fill-color-light); }
-.exam-seat.conflict { border-color: var(--el-color-warning); background: var(--el-color-warning-light-9); }
-.exam-seat.chosen, .exam-seat.highlighted { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.exam-plan.podium-left { grid-template-areas: 'podium cells'; grid-template-columns: 56px auto; }
+.exam-plan.podium-right { grid-template-areas: 'cells podium'; grid-template-columns: auto 56px; }
+.exam-podium {
+  grid-area: podium;
+  display: grid;
+  place-content: center;
+  min-height: 32px;
+  border: 1px solid var(--border-hairline);
+  border-bottom: 2px solid var(--primary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-xs);
+}
+.exam-cell-grid { grid-area: cells; display: grid; gap: 6px; }
+.exam-coordinate { display: grid; place-content: center; min-height: 24px; font-size: var(--fs-meta); color: var(--ink-muted); font-weight: 500; }
+.exam-seat, .exam-hole { min-height: 72px; overflow-wrap: anywhere; }
+.exam-seat {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 5px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-xs);
+  font: inherit;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
+}
+.exam-seat:hover:not(:disabled) { border-color: var(--primary); box-shadow: var(--shadow-sm); }
+.exam-seat strong { font-size: var(--fs-body); font-weight: 600; }
+.exam-seat small { font-size: var(--fs-meta); color: var(--ink-muted); }
+.exam-seat.unavailable { background: var(--bg-subtle); border-style: dashed; border-color: var(--border-strong); box-shadow: none; color: var(--ink-muted); }
+.exam-seat.conflict { border-color: var(--status-warn); background: var(--status-warn-bg); }
+.exam-seat.chosen, .exam-seat.highlighted { outline: 2px solid var(--primary); outline-offset: -2px; box-shadow: var(--focus-ring); }
 .exam-seat:not(:disabled), .exam-tabs button:not(:disabled) { cursor: pointer; }
-.exam-link { background: none; border: 0; color: var(--el-color-primary-dark-2); cursor: pointer; text-align: left; }
-.exam-preview { position: fixed; inset: 0; z-index: 5000; padding: 20px; overflow: auto; background: var(--el-bg-color); color: var(--el-text-color-primary); }
+.exam-link { background: none; border: 0; color: var(--primary); cursor: pointer; text-align: left; font: inherit; font-size: var(--fs-meta); }
+.exam-link:hover { color: var(--primary-hover); text-decoration: underline; }
+.exam-preview { position: fixed; inset: 0; z-index: 5000; padding: 24px 28px; overflow: auto; background: var(--bg-canvas); color: var(--ink-primary); }
+
+@media (max-width: 1020px) {
+  .exam-workspace {
+    padding: 16px 16px 28px;
+  }
+}
 </style>

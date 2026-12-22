@@ -61,6 +61,8 @@ fn error(error: impl std::fmt::Display) -> String {
         "该学生关系已存在，请编辑原有记录".into()
     } else if message.contains("FOREIGN KEY constraint failed") {
         "关联的数据不存在或不属于当前班级".into()
+    } else if message.contains("CHECK constraint failed") && message.contains("sort_no") {
+        "排序号须为 0 至 9999 的整数".into()
     } else {
         message
     }
@@ -333,6 +335,9 @@ fn save_record_in_transaction(transaction: &Connection, resource: &str, data: Ma
     save(transaction, resource, data)
 }
 
+pub const STUDENT_HEIGHT_RANGE: std::ops::RangeInclusive<f64> = 50.0..=250.0;
+pub const HEIGHT_ERROR: &str = "身高须为 50 至 250 厘米";
+
 pub fn save(connection: &Connection, resource: &str, mut data: Map<String, Value>) -> Result<i64, String> {
     let (table, columns) = fields(resource)?;
     for (field, label) in match resource {
@@ -363,8 +368,22 @@ pub fn save(connection: &Connection, resource: &str, mut data: Map<String, Value
     }
     if resource == "students" {
         if let Some(height) = data.get("height").filter(|value| !value.is_null()) {
-            if height.as_f64().filter(|value| *value > 0.0).is_none() {
-                return Err("身高须为空或大于 0".into());
+            let value = height.as_f64().ok_or(HEIGHT_ERROR)?;
+            if !STUDENT_HEIGHT_RANGE.contains(&value) {
+                // Preserve a legacy value only when editing the same record without changing height.
+                let id = data.get("id").and_then(Value::as_i64).ok_or(HEIGHT_ERROR)?;
+                let unchanged: bool = connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM seat_student WHERE id=? AND class_id=? AND height=?)",
+                    params![id, required_integer(&data, "class_id")?, value], |row| row.get(0)
+                ).map_err(error)?;
+                if !unchanged { return Err(HEIGHT_ERROR.into()); }
+            }
+        }
+        if let Some(sort_no) = data.get_mut("sort_no") {
+            if sort_no.is_null() {
+                *sort_no = Value::from(0);
+            } else if !sort_no.as_i64().is_some_and(|value| (0..=9999).contains(&value)) {
+                return Err("排序号须为 0 至 9999 的整数".into());
             }
         }
     }
@@ -483,7 +502,14 @@ pub struct CopyOptions {
     pub classrooms: bool,
 }
 
-pub fn copy_class(connection: &mut Connection, options: CopyOptions) -> Result<i64, String> {
+#[derive(Debug, Serialize)]
+pub struct CopyResult {
+    pub class_id: i64,
+    pub adjusted_rules: usize,
+    pub skipped_rules: usize,
+}
+
+pub fn copy_class(connection: &mut Connection, options: CopyOptions) -> Result<CopyResult, String> {
     let CopyOptions { source_id, name, term, school_year, students, relations, rules, classrooms } = options;
     if name.trim().is_empty() || term.trim().is_empty() { return Err("新班级名称和学期不能为空".into()); }
     if relations && !students { return Err("复制学生关系时必须同时复制学生".into()); }
@@ -495,12 +521,18 @@ pub fn copy_class(connection: &mut Connection, options: CopyOptions) -> Result<i
     ).map_err(error)?;
     if changed != 1 { return Err("原班级不存在".into()); }
     let target_id = transaction.last_insert_rowid();
+    let mut result = CopyResult { class_id: target_id, adjusted_rules: 0, skipped_rules: 0 };
     let mut mapping = HashMap::new();
+    let mut inactive = HashSet::new();
     if students {
-        let mut statement = transaction.prepare("SELECT id FROM seat_student WHERE class_id=?1 AND active=1 ORDER BY id").map_err(error)?;
-        let ids = statement.query_map([source_id], |row| row.get::<_, i64>(0)).map_err(error)?.collect::<Result<Vec<_>, _>>().map_err(error)?;
+        let mut statement = transaction.prepare("SELECT id, active FROM seat_student WHERE class_id=?1 ORDER BY id").map_err(error)?;
+        let ids = statement.query_map([source_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?))).map_err(error)?.collect::<Result<Vec<_>, _>>().map_err(error)?;
         drop(statement);
-        for id in ids {
+        for (id, active) in ids {
+            if !active {
+                inactive.insert(id);
+                continue;
+            }
             transaction.execute("INSERT INTO seat_student(class_id, student_no, name, gender, height, eyesight, discipline, notes, active, sort_no, remark, score_level) SELECT ?1, student_no, name, gender, height, eyesight, discipline, notes, 1, sort_no, remark, score_level FROM seat_student WHERE id=?2", params![target_id, id]).map_err(error)?;
             mapping.insert(id, transaction.last_insert_rowid());
         }
@@ -521,10 +553,22 @@ pub fn copy_class(connection: &mut Connection, options: CopyOptions) -> Result<i
         drop(statement);
         for (name, kind, weight, config, enabled, remark) in items {
             let mut parsed: Value = serde_json::from_str(&config).map_err(|_| "原班级规则配置无效，无法复制")?;
-            let target_config = if matches!(parsed.get("type").and_then(Value::as_str), Some("FRONT_ROW" | "NOT_DESKMATE" | "NOT_ADJACENT" | "PREFER_DESKMATE")) {
+            let rule_type = parsed.get("type").and_then(Value::as_str);
+            let target_config = if matches!(rule_type, Some("FRONT_ROW" | "NOT_DESKMATE" | "NOT_ADJACENT" | "PREFER_DESKMATE")) {
+                if !students {
+                    return Err("复制指定学生规则时须同时复制对应的在用学生".into());
+                }
                 let ids = rule_students(&parsed).ok_or("原班级规则缺少学生，无法复制")?;
-                let mapped = ids.iter().map(|id| mapping.get(id).copied().ok_or("复制指定学生规则时须同时复制对应的在用学生"))
+                let minimum = if rule_type == Some("FRONT_ROW") { 1 } else { 2 };
+                if ids.len() < minimum { return Err("原班级规则缺少学生，无法复制".into()); }
+                let mapped = ids.iter().filter(|id| !inactive.contains(*id))
+                    .map(|id| mapping.get(id).copied().ok_or("原班级规则引用了不存在或其他班级的学生，无法复制"))
                     .collect::<Result<Vec<_>, _>>()?;
+                if mapped.len() < minimum {
+                    result.skipped_rules += 1;
+                    continue;
+                }
+                if mapped.len() < ids.len() { result.adjusted_rules += 1; }
                 if parsed.get("student_ids").is_some() { parsed["student_ids"] = Value::from(mapped); }
                 else { parsed["student_id"] = Value::from(mapped[0]); }
                 serde_json::to_string(&parsed).map_err(error)?
@@ -546,7 +590,7 @@ pub fn copy_class(connection: &mut Connection, options: CopyOptions) -> Result<i
         }
     }
     transaction.commit().map_err(error)?;
-    Ok(target_id)
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -593,7 +637,7 @@ mod tests {
     fn copy_class(connection: &mut Connection, source_id: i64, name: &str, term: &str, students: bool, relations: bool, rules: bool, classrooms: bool) -> Result<i64, String> {
         super::copy_class(connection, CopyOptions {
             source_id, name: name.into(), term: term.into(), school_year: None, students, relations, rules, classrooms,
-        })
+        }).map(|result| result.class_id)
     }
 
     fn data(value: Value) -> Map<String, Value> { value.as_object().unwrap().clone() }
@@ -858,7 +902,7 @@ mod tests {
         let bad_student = data(json!({"class_id":class_id,"student_no":"","name":"测试学生","gender":"","height":null,"eyesight":"","discipline":"","notes":"","active":1}));
         assert_eq!(save(&connection, "students", bad_student).unwrap_err(), "学号不能为空");
         let bad_height = data(json!({"class_id":class_id,"student_no":"001","name":"测试学生","gender":"","height":0,"eyesight":"","discipline":"","notes":"","active":1}));
-        assert_eq!(save(&connection, "students", bad_height).unwrap_err(), "身高须为空或大于 0");
+        assert_eq!(save(&connection, "students", bad_height).unwrap_err(), HEIGHT_ERROR);
         let bad_classroom = data(json!({"class_id":class_id,"name":"教室","rows":51,"columns":1,"podium":"front","active":1}));
         assert_eq!(save(&connection, "classrooms", bad_classroom).unwrap_err(), "教室行数和列数须为 1 至 50 的整数");
     }
@@ -1080,5 +1124,102 @@ mod tests {
         assert_eq!(first.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0)).unwrap(), VERSION + 1);
         let tables: i64 = first.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table'", [], |row| row.get(0)).unwrap();
         assert_eq!(tables, 0);
+    }
+
+    #[test]
+    fn copy_class_reports_adjusted_and_skipped_rules() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        initialize(&mut connection).unwrap();
+        let source = class(&connection, "一班");
+        let active_a = student(&connection, source, "001");
+        let active_b = student(&connection, source, "002");
+        let inactive = student(&connection, source, "003");
+        save(&connection, "rules", data(json!({
+            "class_id": source, "name": "前排组合", "kind": "HARD", "weight": 100,
+            "config": json!({"type": "FRONT_ROW", "student_ids": [active_a, inactive], "max_row": 2}).to_string(),
+            "active": 1
+        }))).unwrap();
+        save(&connection, "rules", data(json!({
+            "class_id": source, "name": "仅停用学生前排", "kind": "HARD", "weight": 100,
+            "config": json!({"type": "FRONT_ROW", "student_ids": [inactive], "max_row": 2}).to_string(),
+            "active": 1
+        }))).unwrap();
+        save(&connection, "rules", data(json!({
+            "class_id": source, "name": "含停用学生的互斥", "kind": "HARD", "weight": 100,
+            "config": json!({"type": "NOT_DESKMATE", "student_ids": [active_a, inactive]}).to_string(),
+            "active": 1
+        }))).unwrap();
+        save(&connection, "rules", data(json!({
+            "class_id": source, "name": "保留双在用互斥", "kind": "HARD", "weight": 100,
+            "config": json!({"type": "NOT_DESKMATE", "student_ids": [active_a, active_b, inactive]}).to_string(),
+            "active": 1
+        }))).unwrap();
+        save(&connection, "students", data(json!({
+            "id": inactive, "class_id": source, "student_no": "003", "name": "转学",
+            "gender": "", "height": null, "eyesight": "", "discipline": "", "notes": "", "active": 0
+        }))).unwrap();
+
+        let copied = super::copy_class(&mut connection, CopyOptions {
+            source_id: source, name: "新班".into(), term: "下学期".into(), school_year: None,
+            students: true, relations: false, rules: true, classrooms: false,
+        }).unwrap();
+        assert_eq!((copied.adjusted_rules, copied.skipped_rules), (2, 2));
+        let copied_rules = list(&connection, "rules", Some(copied.class_id)).unwrap();
+        assert_eq!(copied_rules.len(), 2);
+        let front_cfg: Value = serde_json::from_str(copied_rules[0]["config"].as_str().unwrap()).unwrap();
+        assert_eq!(front_cfg["student_ids"].as_array().unwrap().len(), 1);
+        let pair_cfg: Value = serde_json::from_str(copied_rules[1]["config"].as_str().unwrap()).unwrap();
+        assert_eq!(pair_cfg["student_ids"].as_array().unwrap().len(), 2);
+
+        for invalid in [999999, list(&connection, "students", Some(copied.class_id)).unwrap()[0]["id"].as_i64().unwrap()] {
+            let config = json!({"type":"NOT_ADJACENT", "student_ids":[active_a, active_b, invalid]});
+            connection.execute("UPDATE seat_rule SET config=? WHERE class_id=? AND name='保留双在用互斥'",
+                params![config.to_string(), source]).unwrap();
+            let failed = copy_class(&mut connection, source, "异常班", "下学期", true, false, true, false);
+            assert_eq!(failed.unwrap_err(), "原班级规则引用了不存在或其他班级的学生，无法复制");
+            assert_eq!(list(&connection, "classes", None).unwrap().len(), 2);
+        }
+    }
+
+    #[test]
+    fn student_bounds_round_trip_and_legacy_height_can_be_preserved() {
+        let mut db = Connection::open_in_memory().unwrap();
+        initialize(&mut db).unwrap();
+        let source = class(&db, "一班");
+        let mut record = data(json!({
+            "class_id":source,"student_no":"01","name":"甲","gender":"","height":50,
+            "eyesight":"","discipline":"","notes":"","sort_no":null,"active":1
+        }));
+        let id = save(&db, "students", record.clone()).unwrap();
+        record.insert("id".into(), json!(id));
+        assert_eq!(list(&db, "students", Some(source)).unwrap()[0]["sort_no"], 0);
+        for n in [json!(-1), json!(1.5), json!(10000)] {
+            record.insert("sort_no".into(), n);
+            assert_eq!(save(&db, "students", record.clone()).unwrap_err(), "排序号须为 0 至 9999 的整数");
+        }
+        record.insert("sort_no".into(), json!(9999));
+        for height in [49.9, 250.1, 1500.0] {
+            record.insert("height".into(), json!(height));
+            assert_eq!(save(&db, "students", record.clone()).unwrap_err(), HEIGHT_ERROR);
+        }
+        for height in [json!(null), json!(50), json!(165.5), json!(250)] {
+            record.insert("height".into(), height);
+            save(&db, "students", record.clone()).unwrap();
+            let rows = list(&db, "students", Some(source)).unwrap();
+            let bytes = crate::spreadsheet::records_workbook("students", &rows).unwrap();
+            let preview = crate::spreadsheet::student_preview(&db, source, bytes, true).unwrap();
+            assert!(preview.errors.is_empty(), "{:?}", preview.errors);
+            crate::spreadsheet::save_students(&mut db, source, preview.students, preview.snapshot, true).unwrap();
+            assert_eq!(list(&db, "students", Some(source)).unwrap(), rows);
+        }
+        db.execute("UPDATE seat_student SET height=300 WHERE id=?", [id]).unwrap();
+        record.insert("height".into(), json!(300));
+        record.insert("sort_no".into(), Value::Null);
+        record.insert("name".into(), json!("乙"));
+        save(&db, "students", record).unwrap();
+        let rows = list(&db, "students", Some(source)).unwrap();
+        assert_eq!(rows[0]["height"].as_f64(), Some(300.0));
+        assert_eq!(rows[0]["name"], "乙");
+        assert_eq!(rows[0]["sort_no"], 0);
     }
 }

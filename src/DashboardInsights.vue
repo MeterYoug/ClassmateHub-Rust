@@ -26,15 +26,15 @@ const activeDashboardClass = computed(() =>
 )
 
 const gradeColors = {
-  A: { fg: '#15803D', bg: '#EAFBF0', bar: '#15803D' },
-  B: { fg: '#1D5FD6', bg: '#EEF4FD', bar: '#1D5FD6' },
-  C: { fg: '#B45309', bg: '#FFF5E5', bar: '#B45309' },
-  D: { fg: '#CF2222', bg: '#FEEFEF', bar: '#CF2222' },
-  E: { fg: '#6D28D9', bg: '#F3EEFF', bar: '#6D28D9' },
+  A: { fg: 'var(--grade-a)', bg: 'var(--grade-a-bg)', bar: 'var(--grade-a)' },
+  B: { fg: 'var(--grade-b)', bg: 'var(--grade-b-bg)', bar: 'var(--grade-b)' },
+  C: { fg: 'var(--grade-c)', bg: 'var(--grade-c-bg)', bar: 'var(--grade-c)' },
+  D: { fg: 'var(--grade-d)', bg: 'var(--grade-d-bg)', bar: 'var(--grade-d)' },
+  E: { fg: 'var(--grade-e)', bg: 'var(--grade-e-bg)', bar: 'var(--grade-e)' },
 }
 
 function gradeStyle(grade) {
-  return gradeColors[grade] ?? { fg: '#465F56', bg: '#EDF4F0', bar: '#465F56' }
+  return gradeColors[grade] ?? { fg: 'var(--ink-secondary)', bg: 'var(--bg-subtle)', bar: 'var(--ink-secondary)' }
 }
 
 function formatRatio(ratioBp) {

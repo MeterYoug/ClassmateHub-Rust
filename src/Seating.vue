@@ -49,7 +49,7 @@ import {
 import { renderPlan } from './planExport.js'
 import ClassroomMode from './ClassroomMode.vue'
 import WorkflowHelp from './WorkflowHelp.vue'
-import { confirmAction, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
+import { confirmAction, formatLocalTime, notifyError, notifyInfo, notifySuccess, notifyWarning } from './ui.js'
 
 const props = defineProps({
   classId: { type: Number, default: null },
@@ -282,7 +282,7 @@ const comparisonChanges = computed(() => {
 const comparedMovedIds = computed(() => new Set(comparisonChanges.value.map(item => item.id)))
 
 defineExpose({
-  isBusy: () => busy.value,
+  isBusy: () => busy.value || classroomOpen.value,
   hasUnsavedChanges: () => dirty.value || busy.value,
   returnToList: backToList,
 })
@@ -869,7 +869,7 @@ function studentScoreBadge(student) {
 }
 
 function formatTime(value) {
-  return value ? String(value).replace('T', ' ').slice(0, 16) : ''
+  return formatLocalTime(value)
 }
 
 function cellLabel(cell) {
@@ -1018,7 +1018,7 @@ onMounted(() =>
       </div>
 
       <div class="seating-workspace" :class="{ 'no-inspector': !plan || !inspectorOpen }">
-        <div class="canvas-pane">
+        <div class="canvas-pane" :class="{ 'is-plan': !!plan }">
           <div v-if="!plan && history.length" class="plan-list-wrap">
             <ElAlert
               v-if="inputWarnings.length"
@@ -1070,7 +1070,7 @@ onMounted(() =>
                 </ElTableColumn>
                 <ElTableColumn :label="t('状态')" width="110" align="center">
                   <template #default="{ row }">
-                    <ElTag :type="planStatusTagType(row)" effect="dark" size="small">{{ t(planStatus(row)) }}</ElTag>
+                    <ElTag :type="planStatusTagType(row)" effect="light" size="small">{{ t(planStatus(row)) }}</ElTag>
                   </template>
                 </ElTableColumn>
                 <ElTableColumn :label="t('排座方式')" width="120" align="center">
@@ -1621,7 +1621,7 @@ onMounted(() =>
           <div><strong>{{ t('服务地址：') }}</strong><code>{{ aiPreview.endpoint }}</code></div>
           <div><strong>{{ t('模型名称：') }}</strong><code>{{ aiPreview.model }}</code></div>
         </div>
-        <p class="form-hint" style="font-size: 13px; color: #314b43">
+        <p class="form-hint ai-privacy-note">
           {{ t('本次仅发送') }} <strong>{{ aiPreview.payload.students.length }}</strong> {{ t('个一次性学生编号、') }}<strong>{{ aiPreview.payload.seats.length }}</strong> {{ t('个座位，以及讲台方向、相邻、同桌、锁座和前排等必要硬约束。姓名、学号与成绩均保留在本机。') }}
         </p>
         <details class="payload-details">
@@ -1659,7 +1659,7 @@ onMounted(() =>
 
 .rotation-metrics {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-meta);
 }
 
 .rotation-metrics > div {
@@ -1685,8 +1685,12 @@ onMounted(() =>
 }
 
 .rotation-incomplete {
-  --el-color-warning-light-9: #fff1e5;
-  --el-color-warning: #a94d16;
+  --el-color-warning-light-9: var(--status-warn-bg);
+  --el-color-warning: var(--status-warn);
+}
+
+.ai-privacy-note {
+  color: var(--ink-secondary);
 }
 
 .rotation-history {
@@ -1708,7 +1712,7 @@ onMounted(() =>
   justify-content: space-between;
   align-items: center;
   gap: 8px 12px;
-  padding: 10px 22px;
+  padding: 10px 28px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-hairline);
 }
@@ -1824,10 +1828,15 @@ onMounted(() =>
 
 .canvas-pane {
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 16px 22px 24px;
+  padding: 18px 28px 24px;
   overflow: auto;
+}
+
+.canvas-pane.is-plan {
+  overflow: hidden;
 }
 
 .empty-canvas {
@@ -1876,6 +1885,11 @@ onMounted(() =>
 }
 
 .canvas-board.studio-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 18px 20px 22px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
@@ -1898,7 +1912,17 @@ onMounted(() =>
 }
 
 .seating-scroll {
-  max-height: calc(100vh - 280px);
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+}
+
+.canvas-pane > .canvas-subbar,
+.canvas-pane > .seat-context-bar,
+.canvas-pane > .el-alert,
+.canvas-board.studio-stage > .podium {
+  flex-shrink: 0;
 }
 
 .seat-axis-corner,
@@ -2306,10 +2330,20 @@ onMounted(() =>
 @media (max-width: 1060px) {
   .seating-workspace {
     grid-template-columns: minmax(0, 1fr);
-    padding: 14px 16px 24px;
+  }
+  .seating-workspace:not(.no-inspector) {
+    grid-template-rows: minmax(0, 1fr) 34%;
+  }
+  .canvas-pane {
+    padding: 12px 16px;
+  }
+  .canvas-board.studio-stage {
+    min-height: 0;
+    padding: 10px 12px;
   }
   .inspector-pane {
-    max-height: none;
+    border-left: 0;
+    border-top: 1px solid var(--border-hairline);
   }
   .seating-toolbar {
     padding: 10px 16px;

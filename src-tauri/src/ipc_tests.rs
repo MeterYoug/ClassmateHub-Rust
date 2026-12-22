@@ -440,7 +440,10 @@ fn commands_accept_frontend_payloads_and_preserve_data_across_copy() {
 
     let copied = call(&window, "copy_class", json!({
         "options":{"source_id":class_id,"name":"新学期","term":"下学期","students":true,"relations":true,"rules":true,"classrooms":true}
-    })).unwrap().as_i64().unwrap();
+    })).unwrap();
+    assert_eq!(copied["skipped_rules"], 0);
+    assert_eq!(copied["adjusted_rules"], 0);
+    let copied = copied["class_id"].as_i64().unwrap();
     let copied_students = call(&window, "list_records", json!({"resource":"students","classId":copied})).unwrap();
     let copied_rules = call(&window, "list_records", json!({"resource":"rules","classId":copied})).unwrap();
     let copied_positions = call(&window, "list_records", json!({"resource":"positions","classId":copied})).unwrap();
@@ -541,7 +544,7 @@ fn ipc_persists_complete_class_data_across_reopening() {
     }
     let copied = call(&window, "copy_class", json!({
         "options":{"source_id":class_id,"name":"新学期","term":"下学期","students":true,"relations":true,"rules":true,"classrooms":true}
-    })).unwrap().as_i64().unwrap();
+    })).unwrap()["class_id"].as_i64().unwrap();
     let students = call(&window, "list_records", json!({"resource":"students","classId":copied})).unwrap();
     let rules = call(&window, "list_records", json!({"resource":"rules","classId":copied})).unwrap();
     let positions = call(&window, "list_records", json!({"resource":"positions","classId":copied})).unwrap();

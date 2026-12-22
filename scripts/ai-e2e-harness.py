@@ -624,7 +624,7 @@ MOCK_TAURI_BRIDGE_JS = r"""
           os: 'Windows',
           arch: 'x86_64',
           sqlite_version: '3.49.1',
-          schema_version: 7,
+          sqlite_schema_version: 7,
           engine_version: 1,
           data_directory: '%APPDATA%\\com.classmatehub.desktop',
           repository_url: 'https://github.com/MeterYoug/ClassmateHub-Releases',
@@ -676,6 +676,42 @@ def start_dist_server(directory: Path) -> tuple[socketserver.TCPServer, str]:
     return server, f"http://127.0.0.1:{port}/"
 
 
+def check_readiness_contrast(page: Page) -> dict[str, float]:
+    swatches = page.locator(".ui-theme-dock [data-theme-choice]")
+    original = page.locator("html").get_attribute("data-theme") or "violet"
+    ratios = {}
+    for swatch in swatches.all():
+        theme = swatch.get_attribute("data-theme-choice")
+        swatch.click()
+        page.wait_for_function("id => document.documentElement.dataset.theme === id", arg=theme)
+        ratio = page.locator(".readiness-inline").evaluate(r"""node => {
+            const luminance = color => color.match(/\d+/g).slice(0, 3)
+                .map(v => Number(v) / 255)
+                .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+                .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+            const fg = luminance(getComputedStyle(node).color)
+            const bg = luminance(getComputedStyle(node.closest('.workspace-masthead')).backgroundColor)
+            return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+        }""")
+        if ratio < 4.5:
+            raise AssertionError(f"{theme} readiness contrast {ratio:.4f} < 4.5")
+        ratios[theme] = ratio
+    if len(ratios) != 5:
+        raise AssertionError(f"Expected five themes, got {ratios}")
+    page.locator(f'.ui-theme-dock [data-theme-choice="{original}"]').click()
+    return ratios
+
+
+def check_classroom_shortcuts(page: Page) -> None:
+    for shortcut in ["Control+k", "Control+f"]:
+        page.locator(".classroom-mode-overlay").evaluate("node => node.focus()")
+        page.wait_for_function("""() => !document.activeElement?.matches('.cm-controls input[type=text]')""", timeout=3000)
+        page.keyboard.press(shortcut)
+        page.wait_for_function("""() => document.activeElement?.matches('.cm-controls input[type=text]')""", timeout=3000)
+        if page.locator(".global-search-backdrop").is_visible():
+            raise AssertionError(f"{shortcut} opened global search during projection")
+
+
 def run_smoke_suite(page: Page, shot_dir: Path, is_l2: bool) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
 
@@ -689,6 +725,8 @@ def run_smoke_suite(page: Page, shot_dir: Path, is_l2: bool) -> list[dict[str, A
     page.wait_for_selector("text=已具备排座条件", timeout=10000)
     page.wait_for_timeout(300)
     snap("01-dashboard.png", "工作台加载与就绪卡片渲染")
+    if is_l2:
+        check_readiness_contrast(page)
 
     # 2. 考试与成绩 + 成绩复盘
     page.locator("aside button", has_text="考试与成绩").click()
@@ -710,6 +748,7 @@ def run_smoke_suite(page: Page, shot_dir: Path, is_l2: bool) -> list[dict[str, A
 
     page.get_by_role("button", name="课堂模式").click()
     page.wait_for_selector("text=随机点名", timeout=10000)
+    check_classroom_shortcuts(page)
     page.get_by_role("button", name="随机点名").click()
     page.wait_for_timeout(300)
     snap("04-classroom-mode.png", "课堂模式全屏投屏与随机点名")

@@ -455,8 +455,18 @@ onBeforeUnmount(() => {
     >
       <aside class="sidebar">
         <div class="brand">
-          <span class="brand-icon is-grid" aria-hidden="true">
-            <i></i><i></i><i></i><i></i>
+          <span class="brand-icon is-mark" aria-hidden="true">
+            <svg viewBox="0 0 512 512" fill="none" focusable="false">
+              <path
+                d="M370 152 C346 124 312 112 266 112 L218 112 C146 112 106 152 106 224 L106 288 C106 360 146 400 218 400 L266 400 C312 400 346 388 370 360"
+                stroke="currentColor"
+                stroke-width="58"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <rect x="206" y="206" width="96" height="100" rx="26" fill="currentColor" />
+              <rect x="330" y="214" width="68" height="84" rx="22" fill="currentColor" fill-opacity="0.42" />
+            </svg>
           </span>
           <span>{{ t('班伴') }}<small>CLASSMATE HUB</small></span>
         </div>

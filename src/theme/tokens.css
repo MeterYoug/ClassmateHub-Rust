@@ -51,6 +51,18 @@
   --gender-boy-bg: #EEF4FD;
   --gender-girl: #B23A64;
   --gender-girl-bg: #FDF1F5;
+
+  /* Academic Grade Distribution Colors (WCAG AA >= 4.65:1 on both white & tint) */
+  --grade-a: #15803D;
+  --grade-a-bg: #EAFBF0;
+  --grade-b: #1D5FD6;
+  --grade-b-bg: #EEF4FD;
+  --grade-c: #B45309;
+  --grade-c-bg: #FFF5E5;
+  --grade-d: #CF2222;
+  --grade-d-bg: #FEEFEF;
+  --grade-e: #6D28D9;
+  --grade-e-bg: #F3EEFF;
 }
 
 :root:lang(zh-Hant) {
@@ -511,8 +523,8 @@
 }
 
 .el-tag--success.el-tag--dark {
-  --el-tag-bg-color: var(--primary);
-  --el-tag-border-color: var(--primary);
+  --el-tag-bg-color: var(--status-ok);
+  --el-tag-border-color: var(--status-ok);
   --el-tag-text-color: #ffffff;
 }
 
@@ -522,16 +534,34 @@
   --el-tag-text-color: var(--status-warn);
 }
 
+.el-tag--warning.el-tag--dark {
+  --el-tag-bg-color: var(--status-warn);
+  --el-tag-border-color: var(--status-warn);
+  --el-tag-text-color: #ffffff;
+}
+
 .el-tag--danger {
   --el-tag-bg-color: var(--status-danger-bg);
   --el-tag-border-color: var(--status-danger-border);
   --el-tag-text-color: var(--status-danger);
 }
 
+.el-tag--danger.el-tag--dark {
+  --el-tag-bg-color: var(--status-danger);
+  --el-tag-border-color: var(--status-danger);
+  --el-tag-text-color: #ffffff;
+}
+
 .el-tag--info {
   --el-tag-bg-color: var(--bg-subtle);
   --el-tag-border-color: var(--border-hairline);
   --el-tag-text-color: var(--ink-secondary);
+}
+
+.el-tag--info.el-tag--dark {
+  --el-tag-bg-color: var(--ink-secondary);
+  --el-tag-border-color: var(--ink-secondary);
+  --el-tag-text-color: #ffffff;
 }
 
 /* Table, Tabs, Radio Buttons, Inputs */

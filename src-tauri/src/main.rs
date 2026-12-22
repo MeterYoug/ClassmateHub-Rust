@@ -155,7 +155,7 @@ fn save_classroom_with_layout(database: State<'_, Database>, data: Map<String, V
 }
 
 #[tauri::command]
-fn copy_class(database: State<'_, Database>, options: database::CopyOptions) -> Result<i64, String> {
+fn copy_class(database: State<'_, Database>, options: database::CopyOptions) -> Result<database::CopyResult, String> {
     let mut connection = database.connection()?;
     database::copy_class(&mut connection, options)
 }

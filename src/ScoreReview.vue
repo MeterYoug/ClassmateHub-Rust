@@ -442,14 +442,14 @@ const trendSubjectOptions = computed(() => [
         <div class="review-scroll">
           <svg :width="chartWidth" height="252" role="img" :aria-label="t('历次考试学生与班级均分得分率折线图')">
             <g v-for="rate in [10000, 7500, 5000, 2500, 0]" :key="rate">
-              <line x1="52" :x2="chartWidth - 15" :y1="chartY(rate)" :y2="chartY(rate)" stroke="#dce5e2" />
+              <line x1="52" :x2="chartWidth - 15" :y1="chartY(rate)" :y2="chartY(rate)" stroke="var(--border-hairline)" />
               <text x="44" :y="chartY(rate) + 4" text-anchor="end">{{ formatRate(rate) }}</text>
             </g>
             <path :d="averagePath" class="class-rate" />
             <path :d="studentPath" class="student-rate" />
             <g v-for="{ point, x } in chartPoints" :key="point.exam_id">
-              <circle v-if="point.class_average_rate_bp != null" :cx="x" :cy="chartY(point.class_average_rate_bp)" r="4" fill="#8a4a11" />
-              <circle v-if="point.score_rate_bp != null" :cx="x" :cy="chartY(point.score_rate_bp)" r="5" fill="#1d6d59" stroke="white" />
+              <circle v-if="point.class_average_rate_bp != null" :cx="x" :cy="chartY(point.class_average_rate_bp)" r="4" fill="var(--status-warn)" />
+              <circle v-if="point.score_rate_bp != null" :cx="x" :cy="chartY(point.score_rate_bp)" r="5" fill="var(--primary)" stroke="var(--bg-surface)" stroke-width="1.5" />
               <text :x="x" y="227" text-anchor="middle">
                 <title>{{ point.exam_name }} {{ point.exam_date }}</title>
                 {{ point.exam_name.length > 9 ? point.exam_name.slice(0, 8) + '…' : point.exam_name }}
@@ -488,8 +488,19 @@ const trendSubjectOptions = computed(() => [
 
 <style scoped>
 .score-review { display: grid; gap: 16px; }
-.review-views, .review-controls, .review-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.review-views button, .review-controls input {
+.review-views {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  width: fit-content;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+.review-controls, .review-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.review-controls input {
   height: 34px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
@@ -502,14 +513,31 @@ const trendSubjectOptions = computed(() => [
   outline: none;
   border-color: var(--primary);
 }
-.review-views button { cursor: pointer; }
-.review-views button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 600; }
+.review-views button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.review-views button:hover { color: var(--ink-primary); }
+.review-views button[aria-pressed="true"] {
+  background: var(--bg-surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
 .review-controls label,
 .review-field { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--ink-secondary); }
 .review-field :deep(.ui-select) { min-width: 140px; max-width: 260px; }
 .review-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
-.review-metrics > div { display: grid; gap: 5px; align-content: start; padding: 12px; background: var(--bg-subtle); border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); }
-.review-metrics strong { font-size: var(--fs-display); color: var(--primary); }
+.review-metrics > div { display: grid; gap: 5px; align-content: start; padding: 12px 14px; background: var(--bg-subtle); border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); }
+.review-metrics strong { font-size: var(--fs-display); font-weight: 600; letter-spacing: -0.02em; color: var(--ink-primary); }
 .review-metrics small, .review-bands small, td small, th small { color: var(--ink-muted); }
 .review-empty, .review-alert { padding: 12px 16px; margin: 0; border-radius: var(--radius-sm); }
 .review-empty { background: var(--bg-subtle); }

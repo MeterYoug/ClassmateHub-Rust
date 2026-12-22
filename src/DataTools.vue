@@ -489,7 +489,7 @@ onMounted(() =>
         <section class="page-card danger-card">
           <h3>{{ t('从备份覆盖恢复') }}</h3>
           <p class="form-hint">
-            <strong style="color: #c44545">{{ t('高风险操作：') }}</strong>{{ t('确认恢复后会覆盖当前全部业务数据。恢复前会先只读预检并自动留存恢复前快照。') }}
+            <strong class="danger-lead">{{ t('高风险操作：') }}</strong>{{ t('确认恢复后会覆盖当前全部业务数据。恢复前会先只读预检并自动留存恢复前快照。') }}
           </p>
           <div class="card-cta">
             <ElButton type="danger" plain :icon="Upload" :loading="busy" :disabled="recovery?.pending" @click="inspect">
@@ -537,11 +537,23 @@ onMounted(() =>
       <section class="page-card about-hero">
         <div class="about-brand-row">
           <div class="about-brand-main">
-            <span class="about-logo">班</span>
+            <span class="about-logo is-mark" aria-hidden="true">
+              <svg viewBox="0 0 512 512" fill="none" focusable="false">
+                <path
+                  d="M368 156 C346 130 312 116 268 116 L220 116 C150 116 112 154 112 224 L112 288 C112 358 150 396 220 396 L268 396 C312 396 346 382 368 356"
+                  stroke="currentColor"
+                  stroke-width="54"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <rect x="208" y="208" width="94" height="96" rx="26" fill="currentColor" />
+                <rect x="328" y="216" width="68" height="80" rx="22" fill="currentColor" fill-opacity="0.42" />
+              </svg>
+            </span>
             <div>
               <div class="about-title-line">
                 <h2>{{ t(about?.product_title || '班伴 ClassmateHub') }}</h2>
-                <ElTag v-if="about?.version" type="success" effect="dark">v{{ about.version }}</ElTag>
+                <ElTag v-if="about?.version" type="primary" effect="light">v{{ about.version }}</ElTag>
                 <ElTag type="info" effect="plain">{{ about?.license || 'MIT' }} {{ t('许可证') }}</ElTag>
               </div>
               <p class="form-hint">
@@ -627,7 +639,7 @@ onMounted(() =>
             <div class="action-group">
               <ElTag
                 :type="updateResult.has_update ? 'warning' : updateResult.status === 'up_to_date' ? 'success' : 'info'"
-                effect="dark"
+                effect="light"
               >
                 {{
                   updateResult.has_update
@@ -677,13 +689,14 @@ onMounted(() =>
           </div>
 
           <ElAlert
-            v-if="updateResult.has_update"
+            v-if="updateResult.has_update && updateResult.download_url"
             type="info"
             show-icon
             :closable="false"
             :title="t('覆盖升级提示：下载新版安装包后，请先关闭正在运行的班伴，再运行新版安装程序；向导会默认选中「覆盖升级（保留本地数据）」。')"
             style="margin-top: 10px"
           />
+          <p v-else-if="updateResult.has_update" class="form-hint">{{ t('当前平台没有匹配的安装包，请前往发布页查看。') }}</p>
         </div>
 
         <ElCollapse v-model="updateAdvancedOpen" style="margin-top: 14px">
@@ -963,23 +976,34 @@ onMounted(() =>
 
 .section-head-row h2 {
   margin: 0 0 4px;
-  font-size: 16px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.danger-lead {
+  color: var(--status-danger);
 }
 
 .overview-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
   margin-top: 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  overflow: hidden;
 }
 
 .stat-tile {
-  padding: 14px 16px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
+  padding: 14px 18px;
+  border-right: 1px solid var(--border-hairline);
   display: grid;
-  gap: 6px;
+  gap: 4px;
+}
+
+.stat-tile:last-child {
+  border-right: 0;
 }
 
 .stat-tile span {
@@ -989,7 +1013,9 @@ onMounted(() =>
 
 .stat-tile strong {
   font-size: var(--fs-display);
-  color: var(--primary);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
 }
 
 .backup-split {
@@ -1079,8 +1105,8 @@ onMounted(() =>
 .about-logo {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-md);
   background: var(--primary-grad);
   box-shadow: var(--primary-shadow);
@@ -1088,6 +1114,12 @@ onMounted(() =>
   font-size: var(--fs-display);
   font-weight: 700;
   flex: none;
+}
+
+.about-logo.is-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .about-title-line {
@@ -1107,22 +1139,33 @@ onMounted(() =>
 .about-meta-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
   margin-top: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  overflow: hidden;
 }
 
 .meta-item {
-  padding: 12px 14px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  border-right: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+}
+
+.meta-item:nth-child(4) {
+  border-right: 0;
 }
 
 .meta-item.full-span {
   grid-column: 1 / -1;
+  border-right: 0;
+}
+
+.meta-item:last-child {
+  border-bottom: 0;
 }
 
 .meta-label {
@@ -1176,10 +1219,8 @@ onMounted(() =>
 .release-notes-box {
   display: grid;
   gap: 6px;
-  padding: 10px 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
 }
 
 .release-notes-box pre {
@@ -1196,6 +1237,14 @@ onMounted(() =>
   .overview-grid,
   .about-meta-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stat-tile:nth-child(2),
+  .meta-item:nth-child(2) {
+    border-right: 0;
+  }
+  .stat-tile:nth-child(1),
+  .stat-tile:nth-child(2) {
+    border-bottom: 1px solid var(--border-hairline);
   }
   .backup-split {
     grid-template-columns: 1fr;

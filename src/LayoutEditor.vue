@@ -260,7 +260,7 @@ async function save() {
         <ElTag type="info" effect="light">{{ t('过道') }} {{ stats.aisle }}</ElTag>
         <ElTag v-if="stats.unavailable" type="danger" effect="light">{{ t('不可用') }} {{ stats.unavailable }}</ElTag>
         <ElTag v-if="stats.disabledCount" type="warning" effect="light">{{ t('已停用') }} {{ stats.disabledCount }}</ElTag>
-        <ElTag v-if="changes.size" type="warning" effect="dark">{{ t('待保存') }} {{ changes.size }} {{ t('处') }}</ElTag>
+        <ElTag v-if="changes.size" type="warning" effect="light">{{ t('待保存') }} {{ changes.size }} {{ t('处') }}</ElTag>
       </div>
     </div>
 
@@ -520,14 +520,14 @@ async function save() {
 }
 
 .cell-coord {
-  font-size: 10px;
-  color: #7c9189;
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
 }
 
 .cell-label {
-  font-size: 12px;
+  font-size: var(--fs-meta);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .layout-footer {
@@ -535,6 +535,6 @@ async function save() {
   justify-content: flex-end;
   gap: 10px;
   padding-top: 12px;
-  border-top: 1px solid #ebf1ef;
+  border-top: 1px solid var(--border-hairline);
 }
 </style>

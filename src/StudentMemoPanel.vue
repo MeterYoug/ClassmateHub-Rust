@@ -3,7 +3,7 @@ import { inject, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ElButton, ElInput, ElOption, ElSelect, ElTag } from 'element-plus'
 import { localizeMessage, t } from './i18n.js'
-import { confirmAction, notifyError, notifySuccess } from './ui.js'
+import { confirmAction, formatLocalTime, notifyError, notifySuccess } from './ui.js'
 
 const props = defineProps({
   classId: { type: Number, required: true },
@@ -34,7 +34,7 @@ function categoryMeta(code) {
 }
 
 function formatTime(value) {
-  return value ? String(value).replace('T', ' ').slice(0, 16) : ''
+  return formatLocalTime(value)
 }
 
 function resetSensitiveState() {

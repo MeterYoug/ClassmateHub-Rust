@@ -17,6 +17,7 @@ const workspaceLockFailed = inject('workspaceLockFailed', ref(false))
 const lockFailed = ref(false)
 const teacher = ref(props.initialTeacher)
 const locateQuery = ref('')
+const locateInputRef = ref(null)
 const noRepeat = ref(true)
 const calledIds = ref([])
 const currentPickedId = ref(null)
@@ -207,8 +208,16 @@ function trapFocus(event) {
 }
 
 function handleKeydown(event) {
-  if (concealed.value || closing || event.defaultPrevented || event.repeat ||
-      event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+  if (concealed.value || closing || event.repeat || event.isComposing) return
+  const key = event.key?.toLowerCase()
+  const isSearchKey = event.code === 'KeyF' || event.code === 'KeyK' || key === 'f' || key === 'k'
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && isSearchKey) {
+    event.preventDefault()
+    event.stopPropagation()
+    locateInputRef.value?.focus?.()
+    return
+  }
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
   if (event.key === 'Tab') {
     trapFocus(event)
     return
@@ -291,6 +300,7 @@ onBeforeUnmount(() => {
 
       <div class="cm-controls">
         <ElInput
+          ref="locateInputRef"
           v-model="locateQuery"
           size="default"
           clearable
@@ -683,17 +693,17 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  background: #ffffff;
-  border: 1px solid #dce8e3;
-  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 
 .cm-history-label {
   flex: none;
-  font-size: 13px;
+  font-size: var(--fs-meta);
   font-weight: 600;
-  color: #466159;
+  color: var(--ink-secondary);
 }
 
 .cm-history-chips {
@@ -707,22 +717,22 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid #cfe0da;
+  border: 1px solid var(--primary-border);
   border-radius: 999px;
-  background: #f5faf8;
-  color: #1f4c3f;
-  font-size: 13px;
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: var(--fs-meta);
   cursor: pointer;
 }
 
 .cm-history-chip.current {
-  border-color: #d97706;
-  background: #fff7e6;
-  color: #9a5b13;
-  font-weight: 700;
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  font-weight: 600;
 }
 
 .cm-history-chip small {
-  color: #6b817a;
+  color: var(--ink-muted);
 }
 </style>

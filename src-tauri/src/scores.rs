@@ -294,6 +294,13 @@ pub fn save_score_changes(db: &mut Connection, exam_id: i64, input: Vec<ScoreInp
             ON CONFLICT(exam_id,student_id) DO UPDATE SET remark=excluded.remark",
             params![exam_id,item.student_id,class_id,remark]).map_err(err)?;
         if changed == 0 { return Err("学生不存在、已停用或不属于当前班级".into()); }
+        if remark.is_empty() {
+            tx.execute(
+                "DELETE FROM seat_student_score WHERE exam_id=?1 AND student_id=?2 AND remark=''
+                 AND NOT EXISTS(SELECT 1 FROM seat_student_score_detail WHERE exam_id=?1 AND student_id=?2)",
+                params![exam_id, item.student_id],
+            ).map_err(err)?;
+        }
     }
     recalculate(&tx, exam_id)?;
     tx.commit().map_err(err)
@@ -344,6 +351,12 @@ mod tests {
         let remark = |value: &str| vec![ScoreRemark { student_id: 1, remark: value.into() }];
         save_score_changes(&mut db, 1, marks, remark("待补录"), None).unwrap();
         save_score_changes(&mut db, 1, vec![], remark(""), None).unwrap();
+        let orphan_rows: i64 = db.query_row(
+            "SELECT count(*) FROM seat_student_score WHERE exam_id=1 AND student_id=1",
+            [],
+            |r| r.get(0),
+        ).unwrap();
+        assert_eq!(orphan_rows, 0);
         let totals = |db: &Connection| score_rows(db, 1).unwrap().into_iter()
             .map(|r| (r.total_score, r.total_rank, r.total_grade)).collect::<Vec<_>>();
         assert_eq!(totals(&db), vec![(None,None,None),(Some(0),Some(1),Some("A".into())),(None,None,None),(None,None,None)]);

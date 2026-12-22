@@ -289,7 +289,7 @@ mod tests {
     fn copy_class_never_copies_student_memos() {
         let mut db = fixture();
         create_memo(&mut db, 1, 1, "study", "仅限本学期辅导记录").unwrap();
-        let new_class_id = database::copy_class(
+        let copied = database::copy_class(
             &mut db,
             CopyOptions {
                 source_id: 1,
@@ -306,7 +306,7 @@ mod tests {
         let copied_count: i64 = db
             .query_row(
                 "SELECT count(*) FROM seat_student_memo WHERE class_id=?1",
-                [new_class_id],
+                [copied.class_id],
                 |row| row.get(0),
             )
             .unwrap();

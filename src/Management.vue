@@ -1,6 +1,6 @@
 <script setup>
 import { locale, localizeMessage, t } from './i18n.js'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, unref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
   ElAlert,
@@ -71,11 +71,7 @@ const copyErrors = ref({})
 const positionErrors = ref({})
 
 function clearError(bag, key) {
-  if (bag.value[key]) {
-    const next = { ...bag.value }
-    delete next[key]
-    bag.value = next
-  }
+  delete unref(bag)[key]
 }
 
 let initialDraft = ''
@@ -463,10 +459,12 @@ function validateMainForm() {
     if (!String(data.name ?? '').trim()) errors.name = '请填写学生姓名'
     if (data.height !== '' && data.height !== null && data.height !== undefined) {
       const h = Number(data.height)
-      if (!Number.isFinite(h) || h <= 0) errors.height = '身高须留空或填写大于 0 的数字'
+      if (!Number.isFinite(h) || ((h < 50 || h > 250) && h !== originalRecord.value?.height)) {
+        errors.height = '身高须为 50 至 250 厘米'
+      }
     }
-    if (data.sort_no !== '' && data.sort_no !== null && data.sort_no !== undefined && !Number.isInteger(Number(data.sort_no))) {
-      errors.sort_no = '排序号须为整数'
+    if (data.sort_no !== '' && data.sort_no !== null && data.sort_no !== undefined) {
+      if (!isWholeNumberInRange(data.sort_no, 0, 9999)) errors.sort_no = '排序号须为 0 至 9999 的整数'
     }
   } else if (section.value === 'classrooms') {
     if (!String(data.name ?? '').trim()) errors.name = '请填写教室布局名称'
@@ -578,7 +576,8 @@ async function save() {
     }
     for (const field of current.value.fields.filter(field => field.type === 'number')) {
       const value = form.value[field.key]
-      form.value[field.key] = value === '' || value === null ? null : Number(value)
+      const empty = value === '' || value == null
+      form.value[field.key] = empty ? (field.key === 'sort_no' ? 0 : null) : Number(value)
     }
     let savedId = null
     if (section.value === 'classrooms') {
@@ -624,10 +623,13 @@ async function copy() {
   if (!validateCopyForm()) return
   saving.value = true
   try {
-    const id = await invoke('copy_class', { options: copyOptions.value })
+    const result = await invoke('copy_class', { options: copyOptions.value })
     copying.value = false
     initialDraft = ''
-    emit('classes-changed', id)
+    emit('classes-changed', result.class_id)
+    if (result.adjusted_rules || result.skipped_rules) {
+      notifyWarning(t('因学生已停用，已调整 {0} 条规则，跳过 {1} 条规则。', result.adjusted_rules, result.skipped_rules))
+    }
     const refreshed = await load()
     if (refreshed !== null) {
       if (refreshed) notifySuccess('班级复制成功，已切换到新班级')
@@ -1195,6 +1197,9 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                 @input="clearError(formErrors, field.key)"
               />
               <p v-if="formErrors[field.key]" class="form-error">{{ localizeMessage(formErrors[field.key]) }}</p>
+              <p v-else-if="field.key === 'height' && originalRecord?.height != null &&
+                Number(form.height) === originalRecord.height && (originalRecord.height < 50 || originalRecord.height > 250)"
+                class="form-hint">{{ t('原身高超出范围，可保留、清空或改为 50 至 250 厘米。') }}</p>
             </div>
           </template>
         </div>
@@ -1352,7 +1357,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           {{ t('日常绘制推荐使用「编辑与布局」中的可视化网格；此处用于核对单个坐标记录，或在缩小教室前批量停用超出范围的位置。') }}
         </p>
 
-        <div v-if="positionForm" class="page-card" style="background: #f8fbfa">
+        <div v-if="positionForm" class="position-editor-box">
           <p class="required-legend" style="margin-bottom: 10px"><span>*</span> {{ t('为必填项') }}</p>
           <div class="form-grid-2">
             <div class="form-field" :class="{ 'is-error': !!positionErrors.row_number }">
@@ -1434,18 +1439,26 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 </template>
 
 <style scoped>
+.position-editor-box {
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
 .copy-checks {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 20px;
   padding: 10px 12px;
-  background: #f7faf9;
-  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
 }
 
 .error-list {
   margin: 4px 0 0;
   padding-left: 18px;
-  font-size: 12px;
+  font-size: var(--fs-meta);
 }
 </style>

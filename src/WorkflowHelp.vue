@@ -38,24 +38,24 @@ watch(concealed, hidden => {
 </template>
 
 <style scoped>
-.help-title { margin: 0; padding-inline-end: 30px; color: var(--text-main); font-size: 21px; line-height: 1.3; }
+.help-title { margin: 0; padding-inline-end: 30px; color: var(--ink-primary); font-size: var(--fs-display); font-weight: 600; line-height: 1.3; }
 .help-content {
   max-height: min(78dvh, calc(100dvh - 124px), 44rem);
   padding: 2px 8px 2px 2px;
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  color: var(--text-main);
-  font-size: 14px;
+  color: var(--ink-primary);
+  font-size: var(--fs-body);
   line-height: 1.6;
 }
-.help-content:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.help-content:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .help-steps { margin: 0; padding-inline-start: 28px; }
-.help-steps li { padding: 10px 0 10px 4px; border-bottom: 1px solid var(--brand-border); }
+.help-steps li { padding: 10px 0 10px 4px; border-bottom: 1px solid var(--border-hairline); }
 .help-steps li:first-child { padding-top: 0; }
 .help-steps li:last-child { border-bottom: 0; }
-.help-steps li::marker { color: var(--brand-primary-hover); font-size: 16px; font-weight: 700; }
-.help-content h3 { margin: 0 0 3px; font-size: 16px; }
-.help-content p { margin: 0; }
-.help-tip { margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: var(--brand-soft); }
+.help-steps li::marker { color: var(--primary); font-size: var(--fs-body); font-weight: 600; }
+.help-content h3 { margin: 0 0 3px; font-size: var(--fs-body); font-weight: 600; }
+.help-content p { margin: 0; color: var(--ink-secondary); }
+.help-tip { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--primary-border); border-radius: var(--radius-sm); background: var(--primary-tint); }
 </style>

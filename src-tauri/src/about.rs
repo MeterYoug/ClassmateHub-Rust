@@ -13,6 +13,7 @@ const DEFAULT_RELEASE_API_URL: &str =
     "https://api.github.com/repos/MeterYoug/ClassmateHub-Releases/releases/latest";
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_ASSET_BYTES: usize = 600 * 1024 * 1024;
+const MAX_ASSET_URL_BYTES: usize = 8192;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AboutInfo {
@@ -108,8 +109,18 @@ pub fn is_newer_version(current: &str, candidate: &str) -> Result<bool, String> 
 }
 
 pub fn validate_update_url(raw: &str) -> Result<Url, String> {
-    let trimmed = raw.trim();
-    let url = Url::parse(trimmed).map_err(|_| "更新检查地址格式无效".to_string())?;
+    parse_update_url(raw, 512)
+}
+
+fn parse_update_url(raw: &str, max_bytes: usize) -> Result<Url, String> {
+    let url = Url::parse(raw.trim()).map_err(|_| "更新检查地址格式无效".to_string())?;
+    if !allowed_update_url(&url, max_bytes) {
+        return Err("更新检查地址须为完整的 HTTPS 地址（本机回环测试可使用 HTTP）".into());
+    }
+    Ok(url)
+}
+
+fn allowed_update_url(url: &Url, max_bytes: usize) -> bool {
     let loopback = url
         .host_str()
         .map(|h| h.trim_matches(['[', ']']))
@@ -117,24 +128,22 @@ pub fn validate_update_url(raw: &str) -> Result<Url, String> {
             host.eq_ignore_ascii_case("localhost")
                 || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
         });
-    if !(url.scheme() == "https" || (url.scheme() == "http" && loopback))
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.as_str().len() > 512
-    {
-        return Err("更新检查地址须为完整的 HTTPS 地址（本机回环测试可使用 HTTP）".into());
-    }
-    Ok(url)
+    (url.scheme() == "https" || (url.scheme() == "http" && loopback))
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && url.as_str().len() <= max_bytes
 }
 
 fn current_platform_keys() -> &'static [&'static str] {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => &["windows-x86_64", "windows-x86_64-nsis", "win64"],
+        ("windows", "aarch64") => &["windows-aarch64", "windows-arm64"],
         ("macos", "aarch64") => &["darwin-aarch64", "macos-aarch64", "darwin-arm64"],
         ("macos", "x86_64") => &["darwin-x86_64", "macos-x86_64"],
         ("linux", "x86_64") => &["linux-x86_64", "linux-x86_64-deb"],
+        ("linux", "aarch64") => &["linux-aarch64", "linux-arm64"],
         _ => &[],
     }
 }
@@ -150,6 +159,86 @@ fn matches_platform_asset(name: &str) -> bool {
         "linux" => lower.ends_with(".deb") || lower.ends_with(".appimage"),
         _ => false,
     }
+}
+
+// Unlabelled files require an explicit manifest URL, never infer their CPU from an extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum AssetMatch { Native, Universal, Unlabelled }
+
+fn asset_match(name: &str, arch: &str) -> Option<AssetMatch> {
+    let lower = name.to_ascii_lowercase().replace("x86_64", "x64").replace("x86-64", "x64");
+    let mut result = AssetMatch::Unlabelled;
+    for part in lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        let cpu = match part {
+            "x64" | "amd64" | "win64" | "x8664" => "x86_64",
+            "aarch64" | "arm64" | "arm64ec" => "aarch64",
+            "x86" | "i386" | "i686" | "ia32" | "win32" => "x86",
+            "arm" | "armv7" | "armhf" => "arm",
+            "universal" | "universal2" | "all" => {
+                result = AssetMatch::Universal;
+                continue;
+            }
+            "riscv64" | "ppc64le" | "s390x" => part,
+            _ => continue,
+        };
+        if cpu != arch { return None; }
+        result = AssetMatch::Native;
+    }
+    Some(result)
+}
+
+fn manifest_asset(raw: &str) -> Option<(String, String)> {
+    let raw = raw.trim();
+    parse_update_url(raw, MAX_ASSET_URL_BYTES).ok()?;
+    let name = raw.split('?').next()?.rsplit('/').next()?;
+    asset_match(name, std::env::consts::ARCH)?;
+    Some((raw.to_owned(), name.to_owned()))
+}
+
+#[derive(Debug)]
+struct RedirectError(&'static str);
+
+impl std::fmt::Display for RedirectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.0) }
+}
+impl std::error::Error for RedirectError {}
+
+fn check_redirect(previous: &[Url], next: &Url) -> Result<(), RedirectError> {
+    if previous.len() >= 10 {
+        return Err(RedirectError("更新地址重定向次数过多"));
+    }
+    if previous.last().is_some_and(|prev| prev.scheme() == "https" && next.scheme() == "http") {
+        return Err(RedirectError("禁止从 HTTPS 降级重定向至 HTTP"));
+    }
+    // Release hosts redirect to temporary signed URLs, much longer than configured endpoints.
+    if !allowed_update_url(next, MAX_ASSET_URL_BYTES) {
+        return Err(RedirectError("更新地址重定向目标不安全"));
+    }
+    Ok(())
+}
+
+fn redirect_message(error: &reqwest::Error) -> Option<&'static str> {
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if let Some(reason) = cause.downcast_ref::<RedirectError>() { return Some(reason.0); }
+        source = cause.source();
+    }
+    None
+}
+
+fn update_client(timeout_seconds: u64, user_agent: String) -> Result<Client, String> {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        match check_redirect(attempt.previous(), attempt.url()) {
+            Ok(()) => attempt.follow(),
+            Err(reason) => attempt.error(reason),
+        }
+    });
+    Client::builder()
+        .timeout(Duration::from_secs(timeout_seconds))
+        .redirect(policy)
+        .user_agent(user_agent)
+        .build()
+        .map_err(|_| "无法初始化更新客户端".to_string())
 }
 
 pub fn parse_update_payload(
@@ -194,17 +283,17 @@ pub fn parse_update_payload(
         let mut asset_name = None;
         let mut asset_size = None;
         if let Some(assets) = object.get("assets").and_then(Value::as_array) {
-            if let Some(matched) = assets.iter().find(|item| {
-                item.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(matches_platform_asset)
-            }) {
-                asset_name = matched.get("name").and_then(Value::as_str).map(String::from);
+            let matched = assets.iter().filter_map(|item| {
+                let name = item.get("name")?.as_str()?;
+                let rank = asset_match(name, std::env::consts::ARCH)?;
+                if !matches_platform_asset(name) || rank == AssetMatch::Unlabelled { return None; }
+                let (url, _) = manifest_asset(item.get("browser_download_url")?.as_str()?)?;
+                Some((rank, item, name, url))
+            }).min_by_key(|(rank, ..)| *rank);
+            if let Some((_, matched, name, url)) = matched {
+                asset_name = Some(name.to_string());
                 asset_size = matched.get("size").and_then(Value::as_u64);
-                download_url = matched
-                    .get("browser_download_url")
-                    .and_then(Value::as_str)
-                    .map(String::from);
+                download_url = Some(url);
             }
         }
 
@@ -247,32 +336,14 @@ pub fn parse_update_payload(
             .filter(|s| !s.is_empty())
             .map(String::from);
 
-        let mut download_url = object
-            .get("url")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from);
-        let mut asset_name = None;
-
-        if let Some(platforms) = object.get("platforms").and_then(Value::as_object) {
-            for &key in current_platform_keys() {
-                if let Some(entry) = platforms.get(key) {
-                    if let Some(url) = entry.get("url").and_then(Value::as_str) {
-                        download_url = Some(url.to_string());
-                        asset_name = url.rsplit('/').next().map(String::from);
-                        break;
-                    }
-                }
-            }
-        }
-        if asset_name.is_none() {
-            asset_name = download_url
-                .as_deref()
-                .and_then(|u| u.rsplit('/').next())
-                .filter(|s| !s.is_empty())
-                .map(String::from);
-        }
+        let asset = if let Some(platforms) = object.get("platforms").and_then(Value::as_object) {
+            current_platform_keys().iter().find_map(|&key| {
+                manifest_asset(platforms.get(key)?.get("url")?.as_str()?)
+            })
+        } else {
+            object.get("url").and_then(Value::as_str).and_then(manifest_asset)
+        };
+        let (download_url, asset_name) = asset.unzip();
 
         let message = if has_update {
             format!("发现新版本 v{clean_latest}（当前版本 v{current_version}）")
@@ -307,7 +378,9 @@ async fn fetch_json(client: &Client, url: &Url) -> Result<Result<Value, StatusCo
         .send()
         .await
         .map_err(|e| {
-            if e.is_timeout() {
+            if let Some(reason) = redirect_message(&e) {
+                reason.to_string()
+            } else if e.is_timeout() {
                 "连接 GitHub Releases 超时，请检查网络或直接访问发布页".to_string()
             } else {
                 "无法连接更新服务，请检查网络或直接访问 GitHub 发布页".to_string()
@@ -339,11 +412,7 @@ pub async fn check_update_from_endpoints(
     current_version: &str,
     custom_endpoint: Option<String>,
 ) -> Result<UpdateCheckResult, String> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(10))
-        .user_agent(format!("ClassmateHub/{current_version}"))
-        .build()
-        .map_err(|_| "无法初始化更新检查客户端".to_string())?;
+    let client = update_client(10, format!("ClassmateHub/{current_version}"))?;
 
     if let Some(custom) = custom_endpoint
         .as_deref()
@@ -459,18 +528,16 @@ async fn download_asset_to_path<R: tauri::Runtime>(
     url: &Url,
     target: &PathBuf,
 ) -> Result<(), String> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(300))
-        .user_agent(format!("ClassmateHub/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|_| "无法初始化更新下载客户端".to_string())?;
+    let client = update_client(300, format!("ClassmateHub/{}", env!("CARGO_PKG_VERSION")))?;
     crate::app_lock::ensure_unlocked(app)?;
     let mut response = client
         .get(url.clone())
         .send()
         .await
         .map_err(|e| {
-            if e.is_timeout() {
+            if let Some(reason) = redirect_message(&e) {
+                reason.to_string()
+            } else if e.is_timeout() {
                 "下载安装包超时，请检查网络或使用浏览器从发布页下载".to_string()
             } else {
                 "无法连接安装包下载地址，请检查网络或使用浏览器下载".to_string()
@@ -514,7 +581,7 @@ pub async fn download_update_asset<R: tauri::Runtime>(
     suggested_name: Option<String>,
     locale: Option<String>,
 ) -> Result<Option<String>, String> {
-    let checked_url = validate_update_url(&url)?;
+    let checked_url = parse_update_url(&url, MAX_ASSET_URL_BYTES)?;
     let filename = sanitize_filename(suggested_name.as_deref());
     let chosen = tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
@@ -551,6 +618,65 @@ mod tests {
         assert!(validate_update_url("http://127.0.0.1:18080/latest.json").is_ok());
         assert!(validate_update_url("http://example.com/latest.json").is_err());
         assert!(validate_update_url("https://user:pass@example.com/latest.json").is_err());
+    }
+
+    #[test]
+    fn redirect_limits_are_distinct_from_configured_endpoint_limits() {
+        let origin = Url::parse("https://example.org/latest.json").unwrap();
+        let signed = Url::parse(&format!("https://example.org/file?q={}", "a".repeat(1200))).unwrap();
+        assert!(validate_update_url(signed.as_str()).is_err());
+        assert_eq!(manifest_asset(signed.as_str()).unwrap().1, "file");
+        let history = [origin.clone()];
+        check_redirect(&history, &signed).unwrap();
+        assert_eq!(check_redirect(&history, &Url::parse("http://localhost/").unwrap()).unwrap_err().0,
+            "禁止从 HTTPS 降级重定向至 HTTP");
+        for raw in ["https://user@example.org/", "file:///tmp", "https://example.org/#fragment"] {
+            assert!(check_redirect(&history, &Url::parse(raw).unwrap()).is_err());
+        }
+        assert!(check_redirect(&history, &Url::parse(&format!("https://example.org/{}", "a".repeat(8192))).unwrap()).is_err());
+        assert!(check_redirect(&vec![origin; 10], &signed).is_err());
+    }
+
+    #[tokio::test]
+    async fn rejected_redirect_returns_only_the_localized_reason() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/start", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.read_exact(&mut [0; 4]).unwrap();
+            stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://example.org/blocked\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let result = check_update_from_endpoints("0.1.0", Some(url)).await;
+        server.join().unwrap();
+        assert_eq!(result.unwrap_err(), "更新地址重定向目标不安全");
+    }
+
+    #[test]
+    fn releases_prefer_native_and_never_guess_the_wrong_architecture() {
+        assert_eq!(asset_match("name-x86_64.deb", "x86_64"), Some(AssetMatch::Native));
+        assert_eq!(asset_match("name-amd64.deb", "aarch64"), None);
+        assert_eq!(asset_match("name-ARM64.dmg", "aarch64"), Some(AssetMatch::Native));
+        assert_eq!(asset_match("name-arm64-setup.exe", "x86_64"), None);
+        let ext = match std::env::consts::OS {
+            "windows" => ".exe", "macos" => ".dmg", "linux" => ".deb", _ => return,
+        };
+        let asset = |label: &str| json!({
+            "name": format!("app-{label}{ext}"),
+            "browser_download_url": format!("https://example.org/app-{label}{ext}")
+        });
+        let native = asset(std::env::consts::ARCH);
+        let other = asset(if std::env::consts::ARCH == "aarch64" { "x64" } else { "arm64" });
+        let universal = asset("universal");
+        let parse = |items: Vec<&Value>| parse_update_payload("0.1.0", DEFAULT_RELEASE_API_URL,
+            &json!({"tag_name":"v0.2.0","assets":items})).unwrap();
+        for items in [vec![&other, &universal, &native], vec![&native, &universal, &other]] {
+            assert_eq!(parse(items).asset_name.as_deref(), native["name"].as_str());
+        }
+        assert_eq!(parse(vec![&other, &universal]).asset_name.as_deref(), universal["name"].as_str());
+        assert!(parse(vec![&other, &asset("setup")]).download_url.is_none());
+        let manifest = json!({"version":"0.2.0","url":other["browser_download_url"]});
+        assert!(parse_update_payload("0.1.0", DEFAULT_MANIFEST_URL, &manifest).unwrap().download_url.is_none());
     }
 
     #[test]
@@ -625,14 +751,14 @@ mod tests {
         crate::app_lock::setup_app_lock(app.state(), "fixture-password".into(), None).unwrap();
         let handle = app.handle().clone();
         let server = std::thread::spawn(move || {
-            for index in 0..3 {
+            for index in 0..7 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).unwrap();
                 let req = String::from_utf8_lossy(&buf[..n]);
                 if req.starts_with("GET /latest.json ") {
                     let body = format!(
-                        r#"{{"version":"0.2.0","notes":"测试更新说明","url":"http://{addr}/班伴_0.2.0_x64-setup.exe"}}"#
+                        r#"{{"version":"0.2.0","notes":"测试更新说明","url":"http://{addr}/download"}}"#
                     );
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -640,8 +766,13 @@ mod tests {
                         body
                     );
                     stream.write_all(resp.as_bytes()).unwrap();
+                } else if req.starts_with("GET /download ") || req.starts_with("GET /next ") {
+                    let next = if req.starts_with("GET /download ") { "/next".to_string() }
+                        else { format!("/file?q={}", "x".repeat(1024)) };
+                    write!(stream, "HTTP/1.1 302 Found\r\nLocation: {next}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                 } else {
-                    if index == 2 {
+                    assert!(req.starts_with("GET /file?q="));
+                    if index == 6 {
                         crate::app_lock::lock_app(handle.state()).unwrap();
                     }
                     let payload = b"FAKE_INSTALLER_BINARY";

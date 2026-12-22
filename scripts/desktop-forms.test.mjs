@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { createRenderer, h, nextTick, provide, reactive, ref } from 'vue'
+import { createRenderer, h, nextTick, provide, reactive, ref, toRaw } from 'vue'
 import { compileScript, compileTemplate, parse } from 'vue/compiler-sfc'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
@@ -1329,6 +1329,7 @@ test('pending App lock hides the rendered shell before exiting classroom fullscr
   const classroomView = withTemplateState(ClassroomView, value => { classroom = value }, classroomControls)
   dom.mount(withTemplateState(AppView, value => { app = value }, {
     ElConfigProvider: 'div', ElButton: 'button', ElIcon: 'span', ElOption: 'option', ElSelect: 'select', ElTag: 'span',
+    UiThemeSwitcher: 'div', DashboardInsights: 'div', UiSectionHeader: 'header', GlobalSearchDialog: 'div',
     Seating: { setup(_props, { expose }) {
       expose({ isBusy: () => false, hasUnsavedChanges: () => true })
       return () => h(classroomView, { projection: projectionFixture, randomFn: () => 0 })
@@ -2229,6 +2230,7 @@ test('exam fullscreen is concealed before native exit and a restore revokes pend
   })
   t.after(clearMocks)
   const view = withTemplateState(ExamRoomsView, value => { state = value }, {
+    WorkflowHelp: withTemplateState((await import('../src/WorkflowHelp.vue?render')).default, () => {}, { ElDialog: 'div' }),
     ElButton: 'button', ElInput: 'input', ElOption: 'option', ElSelect: 'select', ElTag: 'span',
   })
   dom.mount({ setup() {
@@ -2713,6 +2715,170 @@ test('student memo panel loads, creates, deletes, wipes on conceal, and has comp
     if (id !== 'zh-Hans') {
       assert.deepEqual(Object.keys(messages[id]).sort(), Object.keys(messages.en).sort())
       for (const key of keys) assert.ok(messages[id][key], `${id}: ${key}`)
+    }
+  }
+})
+
+test('SQLite timestamps render in local time including date rollover', async () => {
+  const { formatLocalTime } = await import('../src/ui.js')
+  for (const raw of ['2026-12-15 00:30:00', '2026-12-31 23:59:00']) {
+    const expected = new Date(raw.replace(' ', 'T') + 'Z')
+    const pad = n => String(n).padStart(2, '0')
+    const local = `${expected.getFullYear()}-${pad(expected.getMonth() + 1)}-${pad(expected.getDate())} ${pad(expected.getHours())}:${pad(expected.getMinutes())}`
+    assert.equal(formatLocalTime(raw), local)
+    assert.equal(formatLocalTime(expected.toISOString()), local)
+  }
+  assert.equal(formatLocalTime(''), '')
+})
+
+test('classroom mode blocks global navigation until closed', async t => {
+  t.after(() => clearMocks())
+  const snapshot = {
+    snapshot_version: 1,
+    engine_version: 1,
+    class_id: 1,
+    class_name: '一班',
+    classroom_id: 10,
+    classroom_name: '主教室',
+    rows: 1,
+    columns: 2,
+    podium_front: true,
+    podium_side: null,
+    students: [{ id: 1, number: '001', name: '林知夏' }],
+    positions: [{ id: 100, row: 1, column: 1, kind: 'seat', desk: '' }],
+    front_rules: [],
+    soft_rules: [],
+    relations: [],
+    warnings: [],
+  }
+  const plan = { id: 1, name: '方案一', confirmed: true, archived: false, revision: 1, seed: 1, source: 'offline', snapshot, assignments: [{ student_id: 1, position_id: 100, locked: false }], ratings: [] }
+  mockIPC((cmd) => {
+    if (cmd === 'list_records') return [{ id: 10, class_id: 1, name: '主教室', rows: 1, columns: 2, podium: 'front', is_default: 1, active: 1 }]
+    if (cmd === 'list_exams') return []
+    if (cmd === 'list_plans') return [{ id: 1, name: '方案一', classroom_id: 10, classroom_name: '主教室', confirmed: true, archived: false, source: 'offline', updated_at: '2026-12-15 00:30:00' }]
+    if (cmd === 'inspect_plan_inputs') return []
+    if (cmd === 'open_plan') return plan
+    return null
+  })
+
+  let seatingState
+  let exposed
+  const WrappedSeating = { ...withTemplateState(Seating, s => { seatingState = s }), render: () => null }
+  const app = renderer.createApp({
+    setup() {
+      const refComp = ref(null)
+      exposed = refComp
+      return () => h(WrappedSeating, { ref: refComp, classId: 1, classes: [{ id: 1, name: '一班', active: 1 }] })
+    },
+  })
+  app.mount({})
+  t.after(() => app.unmount())
+  await setImmediate()
+  await nextTick()
+  await seatingState.openHistoryItem({ id: 1 })
+  await nextTick()
+
+  assert.equal(exposed.value.isBusy(), false)
+  seatingState.openClassroom()
+  assert.equal(seatingState.classroomOpen.value, true)
+  assert.equal(exposed.value.isBusy(), true)
+  seatingState.classroomOpen.value = false
+  assert.equal(exposed.value.isBusy(), false)
+})
+
+test('classroom find shortcut focuses the rendered search field even after app capture', async t => {
+  const dom = createTestDom(t)
+  const component = withTemplateState(ClassroomView, () => {}, classroomControls)
+  dom.mount(component, { projection: projectionFixture })
+  await nextTick()
+  const input = findNodes(dom.root, node => node.tag === 'input' && node.props['aria-label'] === '按姓名定位学生')[0]
+  assert.ok(input)
+  const dialog = dom.doc.activeElement
+  for (const [code, key] of [['KeyF', 'f'], ['KeyK', 'k']]) {
+    for (const modifier of ['ctrlKey', 'metaKey']) {
+      const event = Object.assign(new Event('keydown', { cancelable: true }), { code, key, [modifier]: true })
+      event.preventDefault()
+      window.dispatchEvent(event)
+      assert.ok(toRaw(dom.doc.activeElement) === toRaw(input))
+      dialog.focus()
+    }
+  }
+  for (const guard of ['shiftKey', 'altKey', 'repeat', 'isComposing']) {
+    pressKey('f', dialog, { ctrlKey: true, [guard]: true })
+    assert.ok(toRaw(dom.doc.activeElement) === toRaw(dialog))
+  }
+})
+
+test('student forms normalize blank order, reject invalid changes and allow unchanged legacy heights', async t => {
+  const saves = []
+  t.mock.method(ElMessage, 'error', () => {})
+  t.mock.method(ElMessage, 'success', () => {})
+  const state = await mount(t, Management, { section: 'students', classId: 1 }, (cmd, args) => {
+    if (cmd === 'save_record') { saves.push({ ...args.data }); return 1 }
+    return []
+  })
+  await state.edit()
+  Object.assign(state.form.value, { student_no: '001', name: '测试', sort_no: '', height: '250.1' })
+  await state.save()
+  assert.equal(state.formErrors.value.height, '身高须为 50 至 250 厘米')
+  state.clearError(state.formErrors.value, 'height')
+  assert.equal(state.formErrors.value.height, undefined)
+  Object.assign(state.form.value, { height: '50', sort_no: '1.1' })
+  await state.save()
+  assert.ok(state.formErrors.value.sort_no)
+  state.clearError(state.formErrors, 'sort_no')
+  assert.equal(state.formErrors.value.sort_no, undefined)
+  assert.equal(saves.length, 0)
+  state.form.value.sort_no = ''
+  await state.save()
+  assert.equal(saves[0].sort_no, 0)
+  assert.equal(saves[0].height, 50)
+  await state.edit({ ...saves[0], id: 1, height: 300, sort_no: 2 })
+  Object.assign(state.form.value, { height: '301', sort_no: '' })
+  await state.save()
+  assert.ok(state.formErrors.value.height)
+  state.form.value.height = '300'
+  await state.save()
+  assert.equal(saves[1].height, 300)
+  assert.equal(saves[1].sort_no, 0)
+})
+
+test('copy switches to the returned class and reports omitted and adjusted rules', async t => {
+  const warnings = t.mock.method(ElMessage, 'warning', () => {})
+  t.mock.method(ElMessage, 'success', () => {})
+  let switched
+  const state = await mount(t, Management, { section: 'classes', classId: 1, onClassesChanged: id => { switched = id } },
+    cmd => cmd === 'copy_class' ? { class_id: 27, adjusted_rules: 1, skipped_rules: 2 } : [])
+  await state.beginCopy({ id: 1, term: '上学期' })
+  state.copyOptions.value.name = '新班'
+  await state.copy()
+  assert.equal(switched, 27)
+  assert.equal(warnings.mock.calls[0].arguments[0].message, '因学生已停用，已调整 1 条规则，跳过 2 条规则。')
+})
+
+test('semantic tag and grade tokens are defined', () => {
+  const tokensCss = readFileSync(new URL('../src/theme/tokens.css', import.meta.url), 'utf8')
+  assert.match(tokensCss, /\.el-tag--success\.el-tag--dark\s*\{\s*--el-tag-bg-color:\s*var\(--status-ok\);/)
+  assert.match(tokensCss, /\.el-tag--warning\.el-tag--dark/)
+  assert.match(tokensCss, /\.el-tag--danger\.el-tag--dark/)
+  assert.match(tokensCss, /--grade-a:/)
+  assert.match(tokensCss, /--grade-e:/)
+})
+
+test('validation and copy feedback are available in each language', () => {
+  const messages = JSON.parse(readFileSync(new URL('../src/locales/messages.json', import.meta.url), 'utf8'))
+  for (const { id } of languages) {
+    if (id !== 'zh-Hans') {
+      assert.deepEqual(Object.keys(messages[id]).sort(), Object.keys(messages.en).sort())
+      for (const key of [
+        '排序号须为 0 至 9999 的整数',
+        '身高须为 50 至 250 厘米',
+        '原身高超出范围，可保留、清空或改为 50 至 250 厘米。',
+        '因学生已停用，已调整 {0} 条规则，跳过 {1} 条规则。',
+        '原班级规则引用了不存在或其他班级的学生，无法复制',
+        '原班级规则缺少学生，无法复制',
+        '当前平台没有匹配的安装包，请前往发布页查看。',
+      ]) assert.ok(messages[id][key], `${id} missing ${key}`)
     }
   }
 })

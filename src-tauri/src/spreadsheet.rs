@@ -255,8 +255,8 @@ pub(crate) fn student_value(key: &str, value: &str) -> Result<serde_json::Value,
         ("discipline", "2" | "重点关注") => "重点关注",
         ("score_level", "A" | "B" | "C" | "D" | "E") => value,
         ("height", value) => {
-            let value: f64 = value.parse().map_err(|_| "身高须为 50 至 250 厘米")?;
-            if !(50.0..=250.0).contains(&value) { return Err("身高须为 50 至 250 厘米".into()); }
+            let value: f64 = value.parse().map_err(|_| crate::database::HEIGHT_ERROR)?;
+            if !crate::database::STUDENT_HEIGHT_RANGE.contains(&value) { return Err(crate::database::HEIGHT_ERROR.into()); }
             return Ok(Value::from(value));
         }
         ("sort_no", value) => {
