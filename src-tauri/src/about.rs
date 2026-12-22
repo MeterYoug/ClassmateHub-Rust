@@ -639,12 +639,21 @@ mod tests {
 
     #[tokio::test]
     async fn rejected_redirect_returns_only_the_localized_reason() {
-        use std::io::{Read, Write};
+        use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/start", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.read_exact(&mut [0; 4]).unwrap();
+            // Closing with unread request bytes can reset the connection before the client sees the 302.
+            let mut request = BufReader::new(&stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(request.read_line(&mut line).unwrap() > 0, "incomplete HTTP request");
+                if line == "\r\n" {
+                    break;
+                }
+            }
             stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://example.org/blocked\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
         let result = check_update_from_endpoints("0.1.0", Some(url)).await;
