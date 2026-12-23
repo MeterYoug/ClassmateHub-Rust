@@ -1,15 +1,17 @@
 <div align="center">
 
+<img src="../../public/logo.svg" width="80" height="80" alt="">
+
 # ClassmateHub 班伴
 
 **An offline desktop app for teachers to arrange classroom seating and manage grades**
 
 No server setup · No account required · Core features work offline · Windows / macOS / Linux
 
-[![Release](https://img.shields.io/badge/Release-Public%20beta-2f725f?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest)
-[![Stack](https://img.shields.io/badge/Stack-Tauri%20v2%20%2B%20Vue%203%20%2B%20Rust-398771?style=flat-square)](../project-overview.md)
-[![Offline](https://img.shields.io/badge/Seating-Offline-48a782?style=flat-square)](#features)
-[![License](https://img.shields.io/badge/License-MIT-5b7a70?style=flat-square)](../../LICENSE)
+[![Release](https://img.shields.io/badge/Release-Public%20beta-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest)
+[![Stack](https://img.shields.io/badge/Stack-Tauri%20v2%20%2B%20Vue%203%20%2B%20Rust-6457ca?style=flat-square)](../project-overview.md)
+[![Offline](https://img.shields.io/badge/Seating-Offline-117659?style=flat-square)](#features)
+[![License](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](../../LICENSE)
 
 [简体中文](../../README.md) · **English** · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
@@ -19,11 +21,11 @@ No server setup · No account required · Core features work offline · Windows 
 
 ---
 
-ClassmateHub is a standalone desktop rewrite based on the workflows of the original classroom seating project. Teachers can manage classes and students, import and group exam grades, draw classroom layouts, generate and fine-tune seating plans, export seating charts, and back up or restore the entire database on one computer. Internet access is only needed for optional AI seating and manual update checks.
+**ClassmateHub** helps teachers manage several classes on one computer. Import rosters and grades, draw the room, and set rules for front rows and desk partners. Generate a plan offline, drag students to swap seats, then project the chart for roll call or export it as PNG, Excel, or PDF.
 
 ## Downloads and platform support
 
-Get installers, the update manifest, and checksum files from the [latest public beta release](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest).
+Get installers, the update manifest, and checksum files from the [latest public beta release](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest). · [v0.2.1 release notes](https://github.com/MeterYoug/ClassmateHub-Releases/releases/tag/v0.2.1)
 
 | Platform | Package format | Build and test status | Notes |
 | --- | --- | --- | --- |
@@ -32,21 +34,21 @@ Get installers, the update manifest, and checksum files from the [latest public 
 | **Ubuntu 24.04 LTS x64** | `.deb` (`classmatehub`) | Automated tests and packaging passed on GitHub Actions | **Installation, runtime, and upgrades have yet to be tested on a physical machine.** |
 
 > [!NOTE]
-> On macOS and Linux, verification so far covers automated tests and packaging on GitHub Actions. On Windows 10/11 x64, close ClassmateHub before running a new installer for an in-place upgrade. Local data is stored separately and is kept during in-place upgrades and standard uninstallation.
+> On macOS and Linux, verification so far covers automated tests and packaging on GitHub Actions. On Windows 10/11 x64, close ClassmateHub before running a new installer for an in-place upgrade. Local data is stored separately and is kept during in-place upgrades and standard uninstallation. The Windows installer is unsigned and the macOS app has not been notarized.
 
 ## Screenshots
 
-> Screenshots show the current development preview with synthetic sample data.
+> These screenshots show the Windows interface in v0.2.1 with fictional classes and grades. Each screen uses a different theme. Switch themes in the lower left.
 
 ### 1. Dashboard
 
-Check the current class's seating readiness, key counts, and six preparation steps. Click a card to open the relevant module.
+Check seat capacity, follow reminders to sync grades or confirm exam seating, and select a class to see grade bands and students who may need a seat change. The six setup steps are below the class overview.
 
 ![Dashboard](../images/en/dashboard.png)
 
 ### 2. Smart seating and live rule scoring
 
-The standalone Rust rules engine generates plans offline and prioritizes empty seats at the bottom right, away from the podium. Manage plans, toggle seat labels, swap seats by dragging, undo and redo, lock seats in bulk, compare past plans, and export in several formats. The sidebar shows live scores for individual soft rules.
+Generate a plan offline and check each rule’s score on the right. Drag students to swap seats or lock seats you want to keep. In large rooms, scroll the chart in either direction while the toolbar stays in view.
 
 ![Smart seating and live rule scoring](../images/en/seating.png)
 
@@ -56,15 +58,15 @@ Set the podium on any of the four sides, draw seats, aisles, and unavailable pos
 
 ![Visual classroom layout editor](../images/en/classroom-layout.png)
 
-### 4. Exams and grades
+### 4. Score review and grade bands
 
-Use default subjects for each class, maintain subject templates, run validation before importing `.xlsx` workbooks, and enter grades one student at a time. ClassmateHub calculates subject and overall rankings and assigns A through D grade bands. Sync those bands to student records for use in seating rules.
+Explore averages, medians, score ranges, and grade bands for a subject or the overall total. Compare two exams or follow one student’s results over time.
 
-![Exams and grades](../images/en/scores.png)
+![Score review and grade bands](../images/en/scores.png)
 
 ### 5. About and online updates
 
-View the current app version, runtime platform, SQLite and seating engine versions, and the location of local data. Manually check GitHub Releases for updates and download new packages. Custom HTTPS update sources are supported. Update checks send no student or school data.
+Check the app version, platform, database schema version, and local data folder. Choose **Check for updates** to find a package for your operating system and processor. The check sends no student or class records.
 
 ![About and online updates](../images/en/about.png)
 
@@ -72,7 +74,9 @@ View the current app version, runtime platform, SQLite and seating engine versio
 
 | Module | Capabilities |
 | --- | --- |
-| **Dashboard and navigation** | Switch the current class from the shared top bar. Track setup progress and jump to classes, rosters, grades, layouts, rules, and plans. |
+| **Dashboard and search** | Press `Ctrl+F` or `Cmd+F` to search across classes for students, classes, exams, seating plans, and exam arrangements. In classroom mode, `Ctrl+F` or `Ctrl+K` locates a student. Use `Cmd` on macOS. |
+| **Student notes** | Keep categorized notes on seating, learning, and support in each student’s record. Notes stay on the device and are included in full backups. |
+| **Themes** | Choose one of five themes in the sidebar. The app remembers your choice. |
 | **Class data and new-term copying** | Manage grades from the first year of primary school through the final year of high school, with linked default subjects. Filter records, validate forms, deactivate records in bulk, and export to Excel. The unified Excel Import Assistant opens `.xlsx` workbooks natively, lets you choose a sheet, set the actual header row, preview sample rows, and map columns (standard templates pass straight through). The new-term workflow determines the target school year and term and lets you copy students, relationships, rules, and the default classroom layout. |
 | **Exams and grades** | Download `.xlsx` templates or use the unified Excel Import Assistant (sheet picker, header-row selector, subject-ID column mapping, whole-batch preflight validation, and per-student overwrite protection). Leave subject scores blank to keep existing values, or use `缺考` for absent and `清空` to clear a grade. New exams assign A–D bands by overall class rank and can sync them to student records, while older exams remain compatible with percentage scoring. Built-in Grade Review runs offline with subject/total distributions, two-exam comparisons (full sample vs. matched cohort averages and scale checks), and individual student trend charts. |
 | **Classroom layout and rules** | Place the podium on any side, draw on a grid, edit complete rows or columns, and manage individual seats in the advanced seat editor. Set front-row requirements, forbid sharing a desk or sitting next to certain students, or prefer desk mates. Set hard and soft rules for eyesight, height, gender, grades, and behavior. |
@@ -102,7 +106,8 @@ View the current app version, runtime platform, SQLite and seating engine versio
 - **Seating and snapshots.** New plans pair neighboring seats in the same row by default, with custom desk-mate groups taking priority. Saving a plan captures the current roster, layout, and rules, keeping past plans stable when base records change.
 - **Views and seating chart exports.** The teacher view rotates the podium and seating chart 180°, while seat numbers remain tied to the classroom layout. PNG, Excel, and PDF use the selected view. PNG and PDF use white backgrounds and black borders for monochrome printing, with row numbers on the left, column numbers at the top, centered names, and no rule scores. PDF fits the whole chart onto one landscape A4 page. The teacher's Excel export retains student IDs and seat lock markers, along with a rule scores worksheet.
 - **Backup and restore.** Keep backups secure because they contain student records, grades, and past seating plans. Backups exclude system credentials and logs. Reconfigure AI endpoints and credentials after restoring on another device.
-- **Exam rooms and database upgrade.** Open Exam Rooms from the sidebar, choose participating classes and rooms, generate assignments, adjust seats if needed, review same-class neighbor notices, and confirm. Builds with this feature upgrade the local database schema to version 6. Export a full database backup in your previous version before upgrading. If you need to roll back to a version 5 client, restore the backup created before upgrading.
+- **Exam seating.** Open Exam Rooms from the sidebar, choose participating classes and rooms, generate assignments, adjust seats if needed, review same-class neighbor notices, and confirm.
+- **Database upgrades.** Versions `0.2.0` and `0.2.1` both use schema version 7. Export a full backup before upgrading. To return to `0.1.12`, use that version to restore the schema 6 backup you made before upgrading.
 - **AI seating and fallback.** On Windows, AI credentials use the system credential store. Connection tests send only a fixed text string. AI plans must pass local hard-constraint validation before they can be saved. On failure, the app waits for the teacher to choose local smart seating, which reuses the same plan snapshot, locked seats, and seed.
 
 </details>
