@@ -15,7 +15,7 @@ No server setup · No account required · Core features work offline · Windows 
 
 [简体中文](../../README.md) · **English** · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-[Downloads](#downloads-and-platform-support) · [Screenshots](#screenshots) · [Features](#features) · [Usage and upgrades](#usage-and-upgrades) · [Local development](#local-development)
+[Downloads](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Usage and upgrades](#usage-and-upgrades) · [Local development](#local-development)
 
 </div>
 

@@ -15,7 +15,7 @@
 
 **简体中文** · [English](docs/readme/README.en.md) · [繁體中文](docs/readme/README.zh-Hant.md) · [日本語](docs/readme/README.ja.md) · [한국어](docs/readme/README.ko.md)
 
-[下载安装包](#下载与平台支持) · [界面预览](#界面预览) · [核心能力](#核心能力) · [使用说明](#使用与升级说明) · [本地开发](#本地开发)
+[下载安装包](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) · [界面预览](#界面预览) · [核心能力](#核心能力) · [使用说明](#使用与升级说明) · [本地开发](#本地开发)
 
 </div>
 

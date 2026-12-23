@@ -15,7 +15,7 @@
 
 [简体中文](../../README.md) · [English](README.en.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-[下載](#下載與平台支援) · [介面預覽](#介面預覽) · [核心功能](#核心功能) · [使用與升級](#使用與升級) · [本機開發](#本機開發)
+[下載](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) · [介面預覽](#介面預覽) · [核心功能](#核心功能) · [使用與升級](#使用與升級) · [本機開發](#本機開發)
 
 </div>
 
