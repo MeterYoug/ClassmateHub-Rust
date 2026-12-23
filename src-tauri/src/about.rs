@@ -5,12 +5,12 @@ use serde_json::Value;
 use std::{io::Write, path::PathBuf, time::Duration};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-const REPO_URL: &str = "https://github.com/MeterYoug/ClassmateHub-Releases";
-const RELEASES_URL: &str = "https://github.com/MeterYoug/ClassmateHub-Releases/releases";
+const REPO_URL: &str = "https://github.com/MeterYoug/ClassmateHub-Rust";
+const RELEASES_URL: &str = "https://github.com/MeterYoug/ClassmateHub-Rust/releases";
 const DEFAULT_MANIFEST_URL: &str =
-    "https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest/download/latest.json";
+    "https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest/download/latest.json";
 const DEFAULT_RELEASE_API_URL: &str =
-    "https://api.github.com/repos/MeterYoug/ClassmateHub-Releases/releases/latest";
+    "https://api.github.com/repos/MeterYoug/ClassmateHub-Rust/releases/latest";
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_ASSET_BYTES: usize = 600 * 1024 * 1024;
 const MAX_ASSET_URL_BYTES: usize = 8192;
@@ -605,6 +605,22 @@ pub async fn download_update_asset<R: tauri::Runtime>(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn update_sources_and_about_links_use_the_main_repository() {
+        let about = collect_about_info(String::new());
+        let repo = "MeterYoug/ClassmateHub-Rust";
+        assert_eq!(about.repository_url, format!("https://github.com/{repo}"));
+        assert_eq!(about.releases_url, format!("{}/releases", about.repository_url));
+        assert_eq!(
+            about.default_manifest_url,
+            format!("{}/latest/download/latest.json", about.releases_url)
+        );
+        assert_eq!(
+            DEFAULT_RELEASE_API_URL,
+            format!("https://api.github.com/repos/{repo}/releases/latest")
+        );
+    }
 
     #[test]
     fn compares_semantic_versions_and_validates_endpoints() {

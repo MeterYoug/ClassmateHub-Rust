@@ -9,7 +9,7 @@ if (!bundlesDir || !outputDir) {
 }
 
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-const downloadBase = `https://github.com/MeterYoug/ClassmateHub-Releases/releases/download/v${version}`
+const downloadBase = `https://github.com/MeterYoug/ClassmateHub-Rust/releases/download/v${version}`
 const maxAssetBytes = 600 * 1024 * 1024
 const targets = [
   { platform: 'windows-x86_64', extension: '.exe', suffix: '-setup.exe' },

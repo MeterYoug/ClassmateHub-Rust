@@ -627,7 +627,9 @@ MOCK_TAURI_BRIDGE_JS = r"""
           sqlite_schema_version: 7,
           engine_version: 1,
           data_directory: '%APPDATA%\\com.classmatehub.desktop',
-          repository_url: 'https://github.com/MeterYoug/ClassmateHub-Releases',
+          repository_url: 'https://github.com/MeterYoug/ClassmateHub-Rust',
+          releases_url: 'https://github.com/MeterYoug/ClassmateHub-Rust/releases',
+          default_manifest_url: 'https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest/download/latest.json',
         };
       case 'recovery_status':
         return { blocked: false, db_size: 81920, classes: 2, students: 9, exams: 2, plans: 1, exam_arrangements: 1 };

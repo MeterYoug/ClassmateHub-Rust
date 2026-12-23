@@ -8,14 +8,14 @@
 
 サーバーの準備不要 · アカウント登録不要 · 主要機能はオフラインで利用可能 · Windows / macOS / Linux 対応
 
-[![Release](https://img.shields.io/badge/リリース-公開ベータ版-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest)
+[![Release](https://img.shields.io/badge/リリース-公開ベータ版-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest)
 [![Stack](https://img.shields.io/badge/構成-Tauri%20v2%20%2B%20Vue%203%20%2B%20Rust-6457ca?style=flat-square)](../project-overview.md)
 [![Offline](https://img.shields.io/badge/座席配置-オフライン-117659?style=flat-square)](#主な機能)
 [![License](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](../../LICENSE)
 
 [简体中文](../../README.md) · [English](README.en.md) · [繁體中文](README.zh-Hant.md) · **日本語** · [한국어](README.ko.md)
 
-[ダウンロード](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) · [画面プレビュー](#画面プレビュー) · [主な機能](#主な機能) · [使い方とアップグレード](#使い方とアップグレード) · [ローカル開発](#ローカル開発)
+[ダウンロード](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest) · [画面プレビュー](#画面プレビュー) · [主な機能](#主な機能) · [使い方とアップグレード](#使い方とアップグレード) · [ローカル開発](#ローカル開発)
 
 </div>
 
@@ -25,7 +25,7 @@
 
 ## ダウンロードと対応環境
 
-インストーラー、更新マニフェスト、チェックサムは、[最新の公開ベータ版](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) から入手できます。 · [v0.2.1 の変更点](https://github.com/MeterYoug/ClassmateHub-Releases/releases/tag/v0.2.1)
+インストーラー、更新マニフェスト、チェックサムは、[最新の公開ベータ版](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest) から入手できます。 · [v0.2.1 の変更点](https://github.com/MeterYoug/ClassmateHub-Rust/releases/tag/v0.2.1)
 
 | 対応環境 | パッケージ形式 | ビルドと検証の状況 | 備考 |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@
 | **データベースのバックアップとロールバック** | SQLite Online Backup API を使い、整合性のある `.classmatehub-backup` を出力します。上書き復元の前に読み取り専用の事前検証を行い、復元ポイントを作成します。検証に失敗した場合や復元が中断した場合は自動で元の状態に戻します。 |
 | **任意の AI 座席配置と個人情報の保護** | プロバイダーのプリセット、モデル検索、接続テスト、既定モデルの設定に対応します。送信のたびに接続先、モデル、送信内容の確認が必要です。送信するのは一時 ID、座席の座標、ハード制約のみで、氏名、学籍番号、成績は端末内に保持されます。 |
 | **任意のローカルアプリロック** | 既定では無効です。起動時のロック解除パスワード、即時ロック（`Ctrl+Shift+L`／`Cmd+Shift+L`）、アイドル自動ロック、使い捨て復元コードによるリセットに対応します。Rust IPC 層で一括制御し、本アプリ画面からの操作を制限します（SQLite 本体やバックアップの暗号化は行いません）。 |
-| **アプリ情報と更新** | 手動操作時だけ `latest.json` または Releases API を使って `ClassmateHub-Releases` に読み取り専用の問い合わせを行います。HTTPS の更新マニフェスト URL を指定でき、アプリからインストーラーを保存できます。 |
+| **アプリ情報と更新** | 手動操作時だけ `latest.json` または Releases API を使って `ClassmateHub-Rust` に読み取り専用の問い合わせを行います。HTTPS の更新マニフェスト URL を指定でき、アプリからインストーラーを保存できます。 |
 
 ## 使い方とアップグレード
 
@@ -116,10 +116,10 @@
 <summary><strong>Windows の上書き更新と 0.1.8 からの更新</strong></summary>
 
 - **Windows の上書き更新。** 同じ Windows アカウントでアプリを終了し、新しい NSIS インストーラーを実行します。既定では上書き更新が選択され、ローカルデータと既存のインストール先を保持します。
-- **オンライン更新の確認。** `0.1.9` 以降は、アプリ情報画面から更新を確認すると、既定で `ClassmateHub-Releases` の GitHub Releases に接続します。
-- **`0.1.8` からの更新。** アプリ情報と更新の詳細設定に次の URL を入力して、更新を確認してください。
+- **オンライン更新の確認。** 現在のソースからビルドしたアプリでは、アプリ情報と更新の画面で更新を確認したときだけ、既定で `ClassmateHub-Rust` に接続します。
+- **旧バージョンからの更新。** `0.1.8` から `0.2.1` までのバージョンでは、アプリ情報と更新の詳細設定に次の URL を入力し、そのアドレスで更新を確認してください。
   ```text
-  https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest/download/latest.json
+  https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest/download/latest.json
   ```
 
 </details>

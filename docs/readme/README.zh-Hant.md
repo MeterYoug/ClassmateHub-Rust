@@ -8,14 +8,14 @@
 
 無須架設伺服器 · 無須註冊或登入 · 核心功能可離線使用 · 支援 Windows / macOS / Linux
 
-[![Release](https://img.shields.io/badge/班伴-公開測試版-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest)
+[![Release](https://img.shields.io/badge/班伴-公開測試版-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest)
 [![Stack](https://img.shields.io/badge/架構-Tauri%20v2%20%2B%20Vue%203%20%2B%20Rust-6457ca?style=flat-square)](../project-overview.md)
 [![Offline](https://img.shields.io/badge/核心排座-完全離線-117659?style=flat-square)](#核心功能)
 [![License](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](../../LICENSE)
 
 [简体中文](../../README.md) · [English](README.en.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-[下載](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) · [介面預覽](#介面預覽) · [核心功能](#核心功能) · [使用與升級](#使用與升級) · [本機開發](#本機開發)
+[下載](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest) · [介面預覽](#介面預覽) · [核心功能](#核心功能) · [使用與升級](#使用與升級) · [本機開發](#本機開發)
 
 </div>
 
@@ -25,7 +25,7 @@
 
 ## 下載與平台支援
 
-請至 [最新公開測試版](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) 下載安裝程式、更新清單與校驗檔。 · [v0.2.1 更新說明](https://github.com/MeterYoug/ClassmateHub-Releases/releases/tag/v0.2.1)
+請至 [最新公開測試版](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest) 下載安裝程式、更新清單與校驗檔。 · [v0.2.1 更新說明](https://github.com/MeterYoug/ClassmateHub-Rust/releases/tag/v0.2.1)
 
 | 平台 | 檔案格式 | 建置與驗證狀態 | 說明 |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@
 | **資料庫備份與復原** | 使用 SQLite Online Backup API 匯出一致的 `.classmatehub-backup` 檔案。覆蓋還原前會執行唯讀預檢並建立還原點。驗證失敗或還原中斷時會自動回復。 |
 | **選用 AI 排座與去識別化** | 提供服務商預設值、查詢模型、連線測試及預設模型設定。每次請求都須確認服務網址、模型與傳送內容。僅傳送一次性編號、座位座標和硬性限制，姓名、學號與成績皆留在本機。 |
 | **選用本機應用鎖** | 預設關閉，支援啟動解鎖密碼、一鍵鎖定（`Ctrl+Shift+L`／`Cmd+Shift+L`）、閒置自動鎖定與一次性復原碼重設。由 Rust IPC 統一門禁，僅限制透過本軟體介面存取，不加密本機 SQLite 與備份檔。 |
-| **關於與更新** | 使用者主動檢查時，才透過 `latest.json` 或 Releases API 對 `ClassmateHub-Releases` 發出唯讀查詢。可自訂 HTTPS 清單網址，也可直接將安裝程式另存至本機。 |
+| **關於與更新** | 使用者主動檢查時，才透過 `latest.json` 或 Releases API 對 `ClassmateHub-Rust` 發出唯讀查詢。可自訂 HTTPS 清單網址，也可直接將安裝程式另存至本機。 |
 
 ## 使用與升級
 
@@ -116,10 +116,10 @@
 <summary><strong>Windows 覆蓋升級與 0.1.8 版的更新方式</strong></summary>
 
 - **Windows 覆蓋升級。** 在同一個 Windows 帳戶中先關閉班伴，再執行新版 NSIS 安裝程式。安裝精靈預設選取覆蓋升級，並保留本機資料及既有安裝目錄。
-- **線上檢查更新。** 自 `0.1.9` 起，從關於與更新頁面檢查更新時，會預設連線至 `ClassmateHub-Releases` 的 GitHub Releases。
-- **從 `0.1.8` 更新。** 請在「關於與更新 → 進階選項」填入以下網址，再檢查更新。
+- **線上檢查更新**　目前的原始碼預設從 `ClassmateHub-Rust` 檢查更新。只有按下「關於與更新 → 檢查更新」時才會連線。
+- **舊版更新**　使用 `0.1.8` 至 `0.2.1` 的使用者可在「關於與更新 → 進階選項」輸入以下網址，使用該網址檢查更新。
   ```text
-  https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest/download/latest.json
+  https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest/download/latest.json
   ```
 
 </details>

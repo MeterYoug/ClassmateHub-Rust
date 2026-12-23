@@ -8,14 +8,14 @@
 
 No server setup · No account required · Core features work offline · Windows / macOS / Linux
 
-[![Release](https://img.shields.io/badge/Release-Public%20beta-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest)
+[![Release](https://img.shields.io/badge/Release-Public%20beta-5243e8?style=flat-square)](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest)
 [![Stack](https://img.shields.io/badge/Stack-Tauri%20v2%20%2B%20Vue%203%20%2B%20Rust-6457ca?style=flat-square)](../project-overview.md)
 [![Offline](https://img.shields.io/badge/Seating-Offline-117659?style=flat-square)](#features)
 [![License](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](../../LICENSE)
 
 [简体中文](../../README.md) · **English** · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-[Downloads](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Usage and upgrades](#usage-and-upgrades) · [Local development](#local-development)
+[Downloads](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Usage and upgrades](#usage-and-upgrades) · [Local development](#local-development)
 
 </div>
 
@@ -25,7 +25,7 @@ No server setup · No account required · Core features work offline · Windows 
 
 ## Downloads and platform support
 
-Get installers, the update manifest, and checksum files from the [latest public beta release](https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest). · [v0.2.1 release notes](https://github.com/MeterYoug/ClassmateHub-Releases/releases/tag/v0.2.1)
+Get installers, the update manifest, and checksum files from the [latest public beta release](https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest). · [v0.2.1 release notes](https://github.com/MeterYoug/ClassmateHub-Rust/releases/tag/v0.2.1)
 
 | Platform | Package format | Build and test status | Notes |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ Check the app version, platform, database schema version, and local data folder.
 | **Full database backups and rollback** | Export consistent `.classmatehub-backup` files with the SQLite Online Backup API. An overwrite restore performs a read-only preflight check and creates a restore point. It rolls back automatically if validation fails or restoration is interrupted. |
 | **Optional AI seating with de-identified data** | Choose from provider presets, discover models, test connections, and set a default model. Each request requires confirmation of the service URL, model, and payload. It uses one-time IDs, seat coordinates, and hard constraints. Student names, IDs, and grades stay on the device. |
 | **Optional local app lock** | Disabled by default. Supports a startup unlock password, one-click lock (`Ctrl+Shift+L` / `Cmd+Shift+L`), optional idle auto-lock, and one-time recovery code reset. Enforced centrally at the Rust IPC layer to protect access through the app UI; does not encrypt the local SQLite database or backup files. |
-| **About and updates** | When prompted by the user, make a read-only query to `ClassmateHub-Releases` using `latest.json` or the Releases API. Set a custom HTTPS manifest URL and save the installer from inside the app. |
+| **About and updates** | When prompted by the user, make a read-only query to `ClassmateHub-Rust` using `latest.json` or the Releases API. Set a custom HTTPS manifest URL and save the installer from inside the app. |
 
 ## Usage and upgrades
 
@@ -116,10 +116,10 @@ Check the app version, platform, database schema version, and local data folder.
 <summary><strong>Windows in-place upgrades and updates from 0.1.8</strong></summary>
 
 - **Windows in-place upgrade.** From the same Windows account, close ClassmateHub and run the new NSIS installer. The installer defaults to upgrading in place while retaining local data and using the existing installation directory.
-- **Online updates.** Starting with `0.1.9`, the update check on the About page connects to GitHub Releases for `ClassmateHub-Releases` by default.
-- **Updating from `0.1.8`.** In About & Updates → Advanced Options, enter the following address and check for updates.
+- **Online updates.** Builds from the current source check `ClassmateHub-Rust` by default when you select Check for Updates in About & Updates.
+- **Updating from versions `0.1.8` through `0.2.1`.** In About & Updates → Advanced Options, enter the following URL and check for updates using that address.
   ```text
-  https://github.com/MeterYoug/ClassmateHub-Releases/releases/latest/download/latest.json
+  https://github.com/MeterYoug/ClassmateHub-Rust/releases/latest/download/latest.json
   ```
 
 </details>
